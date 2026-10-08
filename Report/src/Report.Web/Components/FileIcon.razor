@@ -1,0 +1,46 @@
+<span class="document-icon @Kind" title="@Label" role="img" aria-label="@Label">
+    <svg viewBox="0 0 32 36" fill="none" aria-hidden="true" focusable="false">
+        @if (IsDirectory)
+        {
+            <path d="M2 9V6h11l4 4h13v20H2V9Z" fill="currentColor" opacity=".25" />
+            <path d="M2 13h28l-3 17H2V13Z" fill="currentColor" />
+        }
+        else
+        {
+            <path d="M5 2h15l7 7v25H5V2Z" fill="currentColor" opacity=".12" />
+            <path d="M5 2h15l7 7v25H5V2Z M20 2v8h7" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+        }
+    </svg>
+    @if (!IsDirectory) { <span class="document-icon-label" aria-hidden="true">@Badge</span> }
+</span>
+
+@code {
+    [Parameter] public string Name { get; set; } = "";
+    [Parameter] public bool IsDirectory { get; set; }
+    private string Kind => IsDirectory ? "folder" : Path.GetExtension(Name).ToLowerInvariant() switch
+    {
+        ".pdf" => "pdf",
+        ".doc" or ".docx" or ".odt" => "word",
+        ".xls" or ".xlsx" or ".csv" or ".ods" => "sheet",
+        ".ppt" or ".pptx" or ".odp" => "slides",
+        ".jpg" or ".jpeg" or ".png" or ".gif" or ".webp" or ".svg" or ".bmp" or ".heic" => "image",
+        ".zip" or ".rar" or ".7z" or ".gz" or ".tar" => "archive",
+        ".mp3" or ".wav" or ".m4a" or ".flac" => "audio",
+        ".mp4" or ".mov" or ".avi" or ".mkv" or ".webm" => "video",
+        ".txt" or ".md" or ".log" => "text",
+        ".py" or ".js" or ".ts" or ".cs" or ".json" or ".html" or ".htm" or ".css" => "code",
+        _ => "generic"
+    };
+    private string Badge => Kind switch
+    {
+        "pdf" => "PDF", "word" => "W", "sheet" => "X", "slides" => "P",
+        "image" => "IMG", "archive" => "ZIP", "audio" => "♪", "video" => "▶",
+        "text" => "TXT", "code" => "</>", _ => "FILE"
+    };
+    private string Label => Kind switch
+    {
+        "folder" => "資料夾", "pdf" => "PDF 文件", "word" => "文書文件", "sheet" => "試算表",
+        "slides" => "簡報", "image" => "圖片", "archive" => "壓縮檔", "audio" => "音訊",
+        "video" => "影片", "text" => "文字文件", "code" => "程式碼", _ => "檔案"
+    };
+}

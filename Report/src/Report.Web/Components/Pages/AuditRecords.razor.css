@@ -1,0 +1,30 @@
+.audit-table { overflow: hidden; }
+.audit-table.browser-table table { width: 100%; min-width: 0; table-layout: fixed; }
+.audit-table.browser-table th, .audit-table.browser-table td { min-width: 0; padding: 12px 9px; overflow-wrap: anywhere; word-break: break-word; vertical-align: top; }
+.audit-table.browser-table th { white-space: normal; }
+.audit-table.browser-table td:nth-child(2), .audit-table.browser-table td:nth-child(3) { white-space: normal; }
+.audit-table.browser-table th:nth-child(1) { width: 16%; }
+.audit-table.browser-table th:nth-child(2) { width: 11%; }
+.audit-table.browser-table th:nth-child(3) { width: 13%; }
+.audit-table.browser-table th:nth-child(4) { width: 12%; }
+.audit-table.browser-table th:nth-child(5) { width: 12%; }
+.audit-table.browser-table th:nth-child(6) { width: 18%; }
+.audit-table.browser-table th:nth-child(7) { width: 9%; }
+.audit-table.browser-table th:nth-child(8) { width: 9%; }
+.audit-table .management-button { min-height: 36px; padding: 6px 10px; }
+.audit-dialog { width: min(860px, calc(100vw - 32px)); }
+.audit-json { max-height: min(65vh, 650px); overflow: auto; padding: 16px; border-radius: 8px; background: #f3f6fb; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .88rem; }
+
+@media (max-width: 1100px) {
+    .audit-table.browser-table table, .audit-table.browser-table tbody { display: block; width: 100%; }
+    .audit-table.browser-table thead { display: none; }
+    .audit-table.browser-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px 14px; border-bottom: 1px solid var(--line); }
+    .audit-table.browser-table td { display: block; width: 100%; padding: 8px; border-bottom: 0; }
+    .audit-table.browser-table td::before { content: attr(data-label); display: block; margin-bottom: 3px; color: var(--muted); font-size: .75rem; font-weight: 700; }
+    .audit-table.browser-table td:nth-child(6), .audit-table.browser-table td:last-child { grid-column: 1 / -1; }
+    .audit-table.browser-table td:last-child::before { display: none; }
+}
+
+@media (max-width: 620px) {
+    .audit-table.browser-table tr { grid-template-columns: minmax(0, 1fr); }
+}

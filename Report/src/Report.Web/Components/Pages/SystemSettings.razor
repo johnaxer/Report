@@ -1,0 +1,224 @@
+@page "/admin/settings"
+@attribute [Authorize(Policy = "ManagementPreview")]
+@inject SystemSettingsService Settings
+@inject FileLinkManagementService FileLinks
+@inject IJSRuntime JS
+@inject Microsoft.Extensions.Options.IOptionsMonitor<ReportOptions> SiteOptions
+@implements IAsyncDisposable
+
+<PageTitle>系統設定｜@SiteOptions.CurrentValue.Branding.WebsiteName</PageTitle>
+<div class="page-heading"><div><h1>系統設定</h1><p class="page-description">各區設定分別儲存，重新啟動後仍會保留。</p></div><button type="button" class="management-button" disabled="@_busy" @onclick="Reload">重新讀取設定</button></div>
+@if (_message is not null) { <div class="notice @(_error ? "error-notice" : "success-notice")" role="status">@_message</div> }
+@if (_busy) { <div class="settings-busy" role="status">正在處理，請稍候…</div> }
+@if (_loaded)
+{
+<div class="settings-grid" @ref="_forms">
+    <section class="settings-card" aria-labelledby="branding-title">
+        <h2 id="branding-title">網站標示</h2>
+        <form @onsubmit='() => Save("branding")' @onsubmit:preventDefault>
+            <fieldset disabled="@_busy">
+                <label for="website-name">網站名稱</label>
+                <input id="website-name" @bind="_edit.Branding.WebsiteName" maxlength="60" required />
+                <label for="english-abbreviation">英文簡稱</label>
+                <input id="english-abbreviation" @bind="_edit.Branding.EnglishAbbreviation" maxlength="30" pattern="[A-Za-z][A-Za-z0-9 -]*" required />
+                <p class="field-help">兩個欄位會一起儲存，套用於首頁、登入頁與網站標題；英文簡稱以英文字母開頭。</p>
+                <button type="submit" class="management-button accent">儲存網站標示</button>
+            </fieldset>
+        </form>
+    </section>
+    <section class="settings-card" aria-labelledby="storage-title">
+        <h2 id="storage-title">檔案儲存</h2>
+        <form @onsubmit="SaveStorage" @onsubmit:preventDefault>
+            <fieldset disabled="@_busy">
+                <label for="document-root">文件根資料夾</label>
+                <input id="document-root" @bind="_edit.DocumentRoot" required />
+                <p class="field-help">本機完整路徑或 UNC 網路共享。切換不搬移原檔，舊下載連結及佇列會失效。</p>
+                <label for="upload-temporary-directory">上傳暫存資料夾</label>
+                <input id="upload-temporary-directory" @bind="_edit.Upload.TemporaryDirectory" required />
+                <p class="field-help">文件根資料夾及上傳暫存資料夾必須位於同一磁碟區；使用 UNC 路徑時必須位於同一網路共享。</p>
+                <label for="upload-limit">單檔上傳上限（MB）</label>
+                <input id="upload-limit" type="number" @bind="_edit.Upload.MaxFileSizeMb" min="1" max="99" step="1" required />
+                <p class="field-help">1 MB = 1,000,000 bytes；可設定 1–99 MB。新上傳套用新值，進行中的上傳沿用原上限。</p>
+                <div class="management-actions"><button type="button" class="management-button" @onclick="CheckRoot">檢查目錄</button><button type="submit" class="management-button accent">儲存檔案儲存設定</button></div>
+            </fieldset>
+        </form>
+    </section>
+    <section class="settings-card" aria-labelledby="types-title">
+        <h2 id="types-title">允許檔案類型</h2>
+        <form @onsubmit="SaveTypes" @onsubmit:preventDefault>
+            <fieldset disabled="@_busy">
+                <label for="file-types">FileType.txt</label>
+                <textarea id="file-types" @bind="_types" rows="8" maxlength="32768" spellcheck="false"></textarea>
+                <p class="field-help">每行一個副檔名，例如 pdf 或 .pdf。儲存時統一為小寫及前導句點；空白行忽略，重複或無效項目須修正。</p>
+                <div class="management-actions"><button type="button" class="management-button" @onclick="ReadTypes">重新讀入清單</button><button type="submit" class="management-button accent" disabled="@(_typeVersion is null)">儲存檔案類型</button></div>
+            </fieldset>
+        </form>
+    </section>
+    <section class="settings-card" aria-labelledby="file-links-title">
+        <h2 id="file-links-title">檔案定位連結</h2>
+        <p class="field-help">分享連結固定有效180日；直接點擊檔名下載不建立定位紀錄。</p>
+        <dl class="settings-summary">
+            <div><dt>定位紀錄</dt><dd>@_linkSummary.Count 筆</dd></div>
+            <div><dt>資料版本</dt><dd>@_linkSummary.Revision</dd></div>
+            <div><dt>JSON 大小</dt><dd>@FormatBytes(_linkSummary.FileSize)</dd></div>
+        </dl>
+        @if (!_linkSummary.Available) { <p class="notice error-notice">@_linkSummary.Error</p> }
+        else if (_linkSummary.DatabaseRecommended) { <p class="notice file-link-warning">定位紀錄已超過20,000筆，建議定位紀錄改採資料庫儲存。</p> }
+        <a class="management-button" href="/admin/file-links">管理檔案定位連結</a>
+    </section>
+    <section class="settings-card" aria-labelledby="security-title">
+        <h2 id="security-title">通關密語</h2>
+        <form @onsubmit='() => Save("security")' @onsubmit:preventDefault>
+            <fieldset disabled="@_busy">
+                <label for="settings-passphrase">目前通關密語</label>
+                <input id="settings-passphrase" type="text" @bind="_edit.LoginSecurity.Passphrase" maxlength="255" required autocomplete="off" />
+                <p class="field-help">教師及管理員登入時一律使用；是否啟用學生資料庫不影響此設定。</p>
+                <button type="submit" class="management-button accent">儲存通關密語</button>
+            </fieldset>
+        </form>
+    </section>
+    <section class="settings-card" aria-labelledby="time-title">
+        <h2 id="time-title">時間顯示</h2>
+        <form @onsubmit='() => Save("time")' @onsubmit:preventDefault>
+            <fieldset disabled="@_busy">
+                <label for="display-zone">時區</label>
+                <select id="display-zone" @bind="_edit.DisplayTime.TimeZone">@foreach (var zone in SettingsValidation.TimeZones) { <option value="@zone">@zone</option> }</select>
+                <label for="display-format">時間格式</label>
+                <select id="display-format" @bind="_edit.DisplayTime.Format">@foreach (var format in SettingsValidation.TimeFormats) { <option value="@format">@format</option> }</select>
+                <p class="settings-preview" aria-live="polite">顯示範例：<strong>@TimePreview</strong></p>
+                <button type="submit" class="management-button accent">儲存時間顯示</button>
+            </fieldset>
+        </form>
+    </section>
+    <section class="settings-card" aria-labelledby="pop3-title">
+        <h2 id="pop3-title">POP3 認證</h2>
+        <form @onsubmit='() => Save("pop3")' @onsubmit:preventDefault>
+            <fieldset disabled="@_busy">
+                <label for="pop3-server">伺服器位址</label><input id="pop3-server" @bind="_edit.Pop3.Server" required />
+                <label for="pop3-mode">通訊模式</label><select id="pop3-mode" @bind="_edit.Pop3.CommunicationMode"><option>POP3S</option><option>STLS</option><option>None</option></select>
+                <label for="pop3-port">服務埠</label><input id="pop3-port" type="number" @bind="_edit.Pop3.Port" min="1" max="65535" required />
+                <p class="field-help">建議服務埠：@(_edit.Pop3.CommunicationMode == "POP3S" ? "995" : "110")。切換模式不自動覆蓋服務埠；連線與讀取逾時固定採 10 秒。</p>
+                @if (_edit.Pop3.CommunicationMode == "None") { <p class="notice">帳號與密碼將以明文傳送至指定伺服器。</p> }
+                <p class="field-help">測試只檢查服務連線及 TLS，不傳送帳密，也不代表帳號可登入。</p>
+                <div class="management-actions"><button type="button" class="management-button" @onclick="TestPop3">測試連線</button><button type="submit" class="management-button accent">儲存 POP3 設定</button></div>
+            </fieldset>
+        </form>
+    </section>
+    <section class="settings-card" aria-labelledby="google-title">
+        <h2 id="google-title">Google 認證</h2>
+        <form @onsubmit='() => Save("google")' @onsubmit:preventDefault>
+            <fieldset disabled="@_busy">
+                <label class="settings-checkbox" for="google-enabled"><input id="google-enabled" type="checkbox" @bind="_edit.GoogleAuth.Enabled" />啟用 Google 登入</label>
+                <p class="field-help">預設關閉；關閉時登入頁隱藏 Google 入口。其他連線參數由部署設定提供。</p>
+                <p class="field-help">啟用時會先驗證 OAuth 設定、服務帳戶憑證、授權群組及唯讀查詢權限；驗證失敗不會開啟登入入口。</p>
+                <button type="submit" class="management-button accent">儲存 Google 設定</button>
+            </fieldset>
+        </form>
+    </section>
+    <section class="settings-card" aria-labelledby="student-title">
+        <h2 id="student-title">學生帳號認證</h2>
+        <form @onsubmit='() => Save("student")' @onsubmit:preventDefault>
+            <fieldset disabled="@_busy">
+                <label class="settings-checkbox" for="student-enabled"><input id="student-enabled" type="checkbox" @bind="_edit.StudentAuth.Enabled" />允許學生帳號登入</label>
+                <p class="field-help">啟用後，學生在登入頁第三欄輸入班級代碼；教師及管理員仍在同一欄輸入通關密語。學生驗證只在教師／管理員認證未通過後執行，不套用於 Google 登入。</p>
+                <label for="student-password-hint">學生預設密碼說明</label>
+                <input id="student-password-hint" @bind="_edit.StudentAuth.DefaultPasswordHint" maxlength="80" aria-describedby="student-password-hint-help" />
+                <p id="student-password-hint-help" class="field-help">最多 80 字元，請填寫預設密碼規則。登入頁會加上「學生預設密碼：」，只在啟用學生登入且說明非空白時顯示；停用時保留文字。修改說明不會重設密碼，請勿填入個別學生的資料或實際密碼。</p>
+                <button type="submit" class="management-button accent">儲存學生設定</button>
+            </fieldset>
+        </form>
+    </section>
+</div>
+}
+<dialog @ref="_dialog" class="management-dialog" aria-labelledby="root-confirm-title" @oncancel="CancelRoot">
+    <h2 id="root-confirm-title">確認切換檔案儲存目錄</h2>
+    <p>文件根資料夾：@_edit.DocumentRoot</p>
+    <p>上傳暫存資料夾：@_edit.Upload.TemporaryDirectory</p>
+    <p>只切換網站使用的位置，不搬移或刪除原檔。文件根資料夾變更時舊下載連結與佇列失效；上傳或檔案異動進行中不能切換。</p>
+    @if (_dialogError is not null) { <p role="alert" class="notice error-notice">@_dialogError</p> }
+    <div class="management-actions"><button type="button" class="management-button" disabled="@_busy" @onclick="CancelRoot">取消</button><button type="button" class="management-button accent" disabled="@_busy" @onclick="ConfirmRoot">確認切換並儲存</button></div>
+</dialog>
+<dialog @ref="_resultDialog" class="management-dialog settings-result" aria-labelledby="settings-result-title" aria-describedby="settings-result-message" @oncancel="CloseResult">
+    <h2 id="settings-result-title">@(_error ? "操作未完成" : "操作成功")</h2>
+    <p id="settings-result-message">@_message</p>
+    <div class="management-actions dialog-actions"><button type="button" class="management-button accent" @onclick="CloseResult" autofocus>確定</button></div>
+</dialog>
+
+@code {
+    private ReportOptions _edit = new();
+    private FileLinkSummary _linkSummary = new(0, 0, 0, true, null);
+    private string _revision = "", _savedRoot = "", _savedTemporaryDirectory = "", _types = "";
+    private string? _typeVersion, _message, _dialogError;
+    private bool _busy, _error, _loaded, _showDialog, _showResult, _validationAttached;
+    private ElementReference _dialog, _resultDialog, _forms;
+    private IJSObjectReference? _module;
+    private DotNetObjectReference<SystemSettings>? _reference;
+    private string TimePreview => TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(_edit.DisplayTime.TimeZone)).ToString(_edit.DisplayTime.Format);
+    protected override async Task OnInitializedAsync() => await LoadSettings(false);
+    private Task Reload() => LoadSettings(true);
+    private async Task LoadSettings(bool showResult) => await Run(async () =>
+    {
+        (_edit, _revision) = await Settings.ReadAsync(); _savedRoot = _edit.DocumentRoot; _savedTemporaryDirectory = _edit.Upload.TemporaryDirectory; _linkSummary = await FileLinks.SummaryAsync(); _loaded = true;
+        try { (_types, _typeVersion) = await Settings.ReadFileTypesAsync(); }
+        catch { _typeVersion = null; throw new InvalidDataException("設定已讀取，但無法讀入 FileType.txt，請確認檔案存在及讀取權限。"); }
+    }, "設定已讀取；未儲存的修改已清除。", showResult);
+    private Task ReadTypes() => Run(async () => { (_types, _typeVersion) = await Settings.ReadFileTypesAsync(); }, "副檔名清單已讀入。");
+    private Task SaveTypes() => Run(async () => { (_types, _typeVersion) = await Settings.SaveFileTypesAsync(_types, _typeVersion!); }, "副檔名清單已儲存。");
+    private Task Save(string section) => Run(async () => { _revision = await Settings.SaveAsync(section, _edit, _revision); }, "設定已儲存。");
+    private Task CheckRoot() => Run(() => Settings.CheckStorageAsync(_edit.DocumentRoot, _edit.Upload.TemporaryDirectory), "兩個目錄的讀寫、路徑及同一磁碟區檢查通過，請記得儲存。");
+    private Task TestPop3() => Run(() => Settings.TestPop3Async(_edit.Pop3), "POP3 連線測試通過，請記得儲存。");
+    private async Task SaveStorage()
+    {
+        if (_edit.DocumentRoot != _savedRoot || _edit.Upload.TemporaryDirectory != _savedTemporaryDirectory) { _dialogError = null; _showDialog = true; return; }
+        await Save("storage");
+    }
+    private async Task ConfirmRoot()
+    {
+        await Run(async () => { _revision = await Settings.SaveAsync("storage", _edit, _revision, true); _savedRoot = _edit.DocumentRoot; _savedTemporaryDirectory = _edit.Upload.TemporaryDirectory; await CancelRoot(); }, "檔案儲存設定已更新。文件根資料夾如有變更，檔案頁將重新載入新根目錄。");
+    }
+    private async Task Run(Func<Task> action, string success, bool showResult = true)
+    {
+        if (_busy) return; _busy = true; _message = null; _error = false;
+        try { await action(); _message = success; }
+        catch (Exception ex) { _error = true; _message = ex is InvalidDataException ? ex.Message : ex is UnauthorizedAccessException ? "沒有設定權限，或網站服務帳號無法存取設定位置。" : "操作未完成，請確認設定檔、目錄權限及可用空間後重試。"; }
+        finally
+        {
+            _busy = false;
+            if (showResult || _error)
+            {
+                await CancelRoot();
+                _showResult = true;
+            }
+        }
+    }
+    [JSInvokable]
+    public Task ShowValidationMessage(string message)
+    {
+        _error = true; _message = "請檢查輸入欄位：" + message; _showResult = true;
+        return InvokeAsync(StateHasChanged);
+    }
+    private async Task CloseResult() { if (_module is not null) await _module.InvokeVoidAsync("close", _resultDialog); }
+    private async Task CancelRoot() { if (_module is not null) await _module.InvokeVoidAsync("close", _dialog); _dialogError = null; }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) _module = await JS.InvokeAsync<IJSObjectReference>("import", "/js/settings.js");
+        if (_loaded && !_validationAttached && _module is not null)
+        {
+            _reference = DotNetObjectReference.Create(this);
+            await _module.InvokeVoidAsync("attachValidation", _forms, _reference);
+            _validationAttached = true;
+        }
+        if (_showDialog && _module is not null) { _showDialog = false; await _module.InvokeVoidAsync("open", _dialog); }
+        if (_showResult && _module is not null) { _showResult = false; await _module.InvokeVoidAsync("open", _resultDialog); }
+    }
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is not null)
+        {
+            try { if (_validationAttached) await _module.InvokeVoidAsync("detachValidation", _forms); await _module.DisposeAsync(); }
+            catch (JSDisconnectedException) { }
+        }
+        _reference?.Dispose();
+    }
+    private static string FormatBytes(long value) => value < 1000 ? $"{value} B" : value < 1_000_000 ? $"{value / 1000d:0.0} KB" : $"{value / 1_000_000d:0.0} MB";
+}

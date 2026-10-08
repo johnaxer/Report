@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#2563eb" />
+    <meta name="description" content="{{ENGLISH_ABBREVIATION}} {{WEBSITE_NAME}}，提供網站公告與校內文件瀏覽、下載入口。" />
+    <title>{{ENGLISH_ABBREVIATION}}｜{{WEBSITE_NAME}}</title>
+    <link rel="stylesheet" href="/css/home.css?v=20260922-callouts-text-only" />
+</head>
+<body>
+<div class="public-shell">
+    <a class="skip-link" href="#main-content">跳至主要內容</a>
+    <header class="public-header"><div class="public-header-inner">
+        <a class="brand" href="/" aria-label="{{WEBSITE_NAME}} 首頁"><span class="brand-mark" aria-hidden="true"></span><span>{{ENGLISH_ABBREVIATION}}</span><span class="public-brand-description">{{WEBSITE_NAME}}</span></a>
+        <nav aria-label="帳號入口"><a class="public-login" href="/login?returnUrl=%2Ffiles">登入 <span aria-hidden="true">→</span></a></nav>
+    </div></header>
+    <main id="main-content" class="public-main" tabindex="-1"><section class="home-banner" aria-labelledby="home-title">
+    <div class="banner-copy">
+        <h1 id="home-title">校內文件，<br />在這裡找到。</h1>
+        <p>{{WEBSITE_NAME}}提供校內文件瀏覽與下載服務，<br class="desktop-break" />讓教學與行政所需的資料，集中在同一個地方。</p>
+        <a class="home-action" href="/files">進入檔案服務 <span aria-hidden="true">→</span></a>
+        <span class="banner-note">使用檔案服務前，請先登入學校帳號。</span>
+    </div>
+    <svg class="banner-art" viewBox="0 0 440 310" fill="none" aria-hidden="true" focusable="false">
+        <circle cx="230" cy="155" r="140" fill="#DBEAFE" />
+        <path d="M60 257H387" stroke="#A5BFE6" stroke-width="2" />
+        <rect x="122" y="43" width="165" height="193" rx="9" fill="#F5F9FF" stroke="#ACC6EB" stroke-width="2" transform="rotate(-9 122 43)" />
+        <rect x="166" y="42" width="161" height="200" rx="9" fill="white" stroke="#ACC6EB" stroke-width="2" transform="rotate(7 166 42)" />
+        <path d="M186 89L271 100M182 112L287 125M179 135L258 145" stroke="#B2C9E9" stroke-width="8" stroke-linecap="round" />
+        <path d="M92 144C92 137 98 131 105 131H167L188 153H339C346 153 352 159 351 167L340 244C339 252 334 257 326 257H109C102 257 97 252 96 245L92 144Z" fill="#2563EB" />
+        <path d="M96 174H350L340 244C339 252 334 257 326 257H109C102 257 97 252 96 245V174Z" fill="#3979ED" />
+        <rect x="119" y="198" width="65" height="7" rx="3.5" fill="#C5DDFF" />
+        <rect x="119" y="215" width="41" height="5" rx="2.5" fill="#91BBFF" />
+    </svg>
+</section>
+<section class="home-announcements" aria-labelledby="announcements-title">
+    <div class="announcements-heading"><h2 id="announcements-title">網站公告</h2><p>服務消息與使用提醒</p></div>
+    {{NEWS_CONTENT}}
+</section></main>
+    <footer class="public-footer"><div class="public-footer-inner"><span>{{ENGLISH_ABBREVIATION}} · {{WEBSITE_NAME}}</span><span>© 2026.10.05 by JohnAxer, SHCH.</span></div></footer>
+</div>
+
+</body>
+</html>

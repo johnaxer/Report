@@ -1,0 +1,41 @@
+<ul class="folder-tree-level" role="group">
+    @foreach (var node in Nodes)
+    {
+        var expanded = ExpandedPaths.Contains(node.Path);
+        var selected = string.Equals(node.Path, SelectedPath, StringComparison.OrdinalIgnoreCase);
+        <li @key="node.Path" class="folder-tree-node">
+            <div class="folder-tree-row @(selected ? "selected" : null)" style="@($"--tree-depth: {Depth}")">
+                @if (node.Children.Count > 0)
+                {
+                    <button type="button" class="folder-tree-toggle" aria-label="@(expanded ? $"收合 {node.Name}" : $"展開 {node.Name}")"
+                            aria-expanded="@expanded" @onclick="() => Toggle.InvokeAsync(node.Path)">
+                        <span aria-hidden="true">@(expanded ? "▾" : "▸")</span>
+                    </button>
+                }
+                else
+                {
+                    <span class="folder-tree-toggle-spacer" aria-hidden="true"></span>
+                }
+                <a class="folder-tree-link" href="@FolderUrl(node.Path)" aria-current="@(selected ? "page" : null)">
+                    <span class="folder-tree-folder @(selected ? "open" : null)" aria-hidden="true"></span>
+                    <span class="folder-tree-name">@node.Name</span>
+                    @if (selected) { <span class="visually-hidden">（目前位置）</span> }
+                </a>
+            </div>
+            @if (node.Children.Count > 0 && expanded)
+            {
+                <FolderTree Nodes="node.Children" SelectedPath="@SelectedPath" ExpandedPaths="ExpandedPaths"
+                            Toggle="Toggle" FolderUrl="FolderUrl" Depth="@(Depth + 1)" />
+            }
+        </li>
+    }
+</ul>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<FolderTreeNode> Nodes { get; set; } = [];
+    [Parameter] public string SelectedPath { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlySet<string> ExpandedPaths { get; set; } = new HashSet<string>();
+    [Parameter, EditorRequired] public EventCallback<string> Toggle { get; set; }
+    [Parameter, EditorRequired] public Func<string, string> FolderUrl { get; set; } = default!;
+    [Parameter] public int Depth { get; set; } = 1;
+}

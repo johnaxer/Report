@@ -1,0 +1,14 @@
+@inherits LayoutComponentBase
+@inject Microsoft.Extensions.Options.IOptionsMonitor<ReportOptions> SiteOptions
+
+<div class="login-shell">
+    <header class="login-header">
+        <a class="brand" href="/" aria-label="@($"{SiteOptions.CurrentValue.Branding.WebsiteName} 首頁")">
+            <span class="brand-mark" aria-hidden="true"></span>
+            <span class="site-brand-text"><span>@SiteOptions.CurrentValue.Branding.EnglishAbbreviation</span><small>@SiteOptions.CurrentValue.Branding.WebsiteName</small></span>
+        </a>
+    </header>
+    <main class="login-content">
+        @Body
+    </main>
+</div>

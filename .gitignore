@@ -1,0 +1,18 @@
+output/
+.dotnet-home/
+.dotnet-sdk/
+**/bin/
+**/obj/
+**/.keys/
+**/App_Data/*.accdb
+**/App_Data/*.laccdb
+**/App_Data/UploadTemp/
+
+**/App_Data/SystemSettings.json
+**/App_Data/SystemSettings.json.*.tmp
+**/App_Data/Logs/
+
+# Local development secrets and downloaded Google service-account keys.
+**/*service-account*.json
+**/appsettings.Local.json
+**/Key/
