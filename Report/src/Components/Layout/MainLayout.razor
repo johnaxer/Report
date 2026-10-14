@@ -1,0 +1,177 @@
+@inherits LayoutComponentBase
+@implements IAsyncDisposable
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject Microsoft.Extensions.Options.IOptionsMonitor<ReportOptions> SettingsMonitor
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject RoleChangeNotifier RoleChanges
+
+<div class="app-shell">
+    <aside class="sidebar">
+        <div class="sidebar-header">
+            <a class="brand" href="@AppUrls.Url("/")" aria-label="@($"{SettingsMonitor.CurrentValue.Branding.WebsiteName} 首頁")">
+                <svg class="shell-brand-icon" viewBox="0 0 40 36" fill="currentColor" aria-hidden="true"><path d="M2 8a4 4 0 0 1 4-4h10l5 5h13a4 4 0 0 1 4 4v17a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8Z" /></svg>
+                <span class="site-brand-text"><span>@SettingsMonitor.CurrentValue.Branding.EnglishAbbreviation</span><small>@SettingsMonitor.CurrentValue.Branding.WebsiteName</small></span>
+            </a>
+            <button type="button" class="mobile-menu-toggle" aria-label="@(_mobileMenuOpen ? "收起主要選單" : "展開主要選單")"
+                    aria-controls="primary-navigation" aria-expanded="@_mobileMenuOpen" @onclick="ToggleMobileMenu">
+                <span></span><span></span><span></span>
+            </button>
+        </div>
+        <nav id="primary-navigation" class="primary-nav @(_mobileMenuOpen ? "mobile-open" : null)" aria-label="主要功能">
+            <NavLink class="nav-item" href="@AppUrls.Url("/files")" Match="NavLinkMatch.All"><MenuIcon Kind="download" />檔案下載</NavLink>
+            <AuthorizeView Policy="FileManagement">
+                <Authorized>
+                    <NavLink class="nav-item" href="@AppUrls.Url("/manage/files")"><MenuIcon Kind="files" />檔案管理</NavLink>
+                </Authorized>
+            </AuthorizeView>
+            <AuthorizeView Policy="ManagementPreview">
+                <Authorized>
+                    <NavLink class="nav-item" href="@AppUrls.Url("/admin/users")"><MenuIcon Kind="users" />管理員設定</NavLink>
+                    <NavLink class="nav-item" href="@AppUrls.Url("/admin/settings")"><MenuIcon Kind="settings" />系統設定</NavLink>
+                </Authorized>
+            </AuthorizeView>
+            <AuthorizeView Policy="NewsManagement">
+                <Authorized><NavLink class="nav-item" href="@AppUrls.Url("/admin/news")"><MenuIcon Kind="news" />網站公告</NavLink></Authorized>
+            </AuthorizeView>
+            <AuthorizeView Policy="AuditRecords">
+                <Authorized><NavLink class="nav-item" href="@AppUrls.Url("/admin/audit")"><MenuIcon Kind="audit" />稽核紀錄</NavLink></Authorized>
+            </AuthorizeView>
+            <AuthorizeView Policy="LocalPasswordChange">
+                <Authorized><NavLink class="nav-item" href="@AppUrls.Url("/manage/password")"><MenuIcon Kind="password" />密碼更改</NavLink></Authorized>
+            </AuthorizeView>
+        </nav>
+    </aside>
+    <div class="page-column">
+        <header class="topbar">
+            <span class="topbar-title">@SectionTitle</span>
+            <AuthorizeView>
+                <Authorized Context="session">
+                    <div class="account-summary">
+                        <span class="account-avatar" aria-hidden="true">@Initial(session.User.Identity?.Name)</span>
+                        <span class="account-name">@session.User.Identity?.Name</span>
+                        <span class="account-role">@DisplayRole(session.User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value)</span>
+                        <form method="post" action="@AppUrls.Url("/auth/logout")" class="topbar-logout-form">
+                            <AntiforgeryToken />
+                            <button type="submit" class="topbar-logout-button"><MenuIcon Kind="logout" />登出</button>
+                        </form>
+                    </div>
+                </Authorized>
+                <NotAuthorized>
+                    <div class="account-summary"><span class="account-avatar" aria-hidden="true">匿</span><span>匿名</span><AuthorizeView Policy="ManagementPreview"><Authorized Context="previewSession"><span class="account-role">超級管理員</span></Authorized></AuthorizeView></div>
+                </NotAuthorized>
+            </AuthorizeView>
+        </header>
+        <main class="content-area">@Body</main>
+    </div>
+</div>
+<form id="session-activity-form" method="post" action="@AppUrls.Url("/auth/activity")" class="visually-hidden" aria-hidden="true">
+    <AntiforgeryToken />
+</form>
+<form id="session-timeout-form" method="post" action="@AppUrls.Url("/auth/timeout")" class="visually-hidden" aria-hidden="true">
+    <AntiforgeryToken />
+</form>
+<form id="session-logout-form" method="post" action="@AppUrls.Url("/auth/logout")" class="visually-hidden" aria-hidden="true">
+    <AntiforgeryToken />
+</form>
+<div id="session-warning" class="session-warning-backdrop" role="presentation" hidden>
+    <section class="session-warning-dialog" role="alertdialog" aria-modal="true" aria-labelledby="session-warning-title" aria-describedby="session-warning-reason">
+        <h2 id="session-warning-title">工作階段即將結束</h2>
+        <p id="session-warning-reason"></p>
+        <p>剩餘時間：<strong id="session-warning-countdown">5:00</strong></p>
+        <div class="dialog-actions">
+            <button id="session-warning-logout" type="button" class="management-button">立即登出</button>
+            <button id="session-continue-button" type="button" class="management-button accent">繼續使用</button>
+        </div>
+    </section>
+</div>
+<div id="blazor-error-ui" data-nosnippet>
+    發生未預期的錯誤。<a href="." class="reload">重新載入</a><span class="dismiss">×</span>
+</div>
+
+@code {
+    private string SectionTitle => AppUrls.CurrentRelativePath.TrimEnd('/') switch
+    {
+        "/manage/files" => "檔案管理",
+        "/manage/password" => "密碼更改",
+        "/manage/files/upload" => "上傳檔案",
+        "/admin/users" => "管理員設定",
+        "/admin/settings" => "系統設定",
+        "/admin/file-links" => "檔案定位連結",
+        "/admin/news" => "網站公告",
+        "/admin/audit" => "稽核紀錄",
+        "/download" => "檔案下載",
+        _ => "檔案下載"
+    };
+    private static string Initial(string? name) => string.IsNullOrEmpty(name) ? "匿" : name[..1];
+    private static string DisplayRole(string? role) => role == "User" ? "使用者" : role ?? string.Empty;
+    private IDisposable? _settingsSubscription;
+    private string _rootVersion = "";
+    private string? _currentUserId;
+    private int _roleRefreshRequested;
+    private bool _mobileMenuOpen;
+    private bool _sessionTimerStarted;
+    private void ToggleMobileMenu() => _mobileMenuOpen = !_mobileMenuOpen;
+    protected override async Task OnInitializedAsync()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+        RoleChanges.Changed += OnRoleChanged;
+        var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+        _currentUserId = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        _rootVersion = SettingsMonitor.CurrentValue.DocumentRootVersion;
+        _settingsSubscription = SettingsMonitor.OnChange((settings, name) =>
+        {
+            _ = InvokeAsync(StateHasChanged);
+            if (settings.DocumentRootVersion == _rootVersion) return;
+            _rootVersion = settings.DocumentRootVersion;
+            _ = InvokeAsync(() =>
+            {
+                var path = AppUrls.CurrentRelativePath;
+                if (path.StartsWith("/manage/files", StringComparison.Ordinal)) Navigation.NavigateTo(AppUrls.Url("/manage/files"), forceLoad: true);
+                else if (path == "/files") Navigation.NavigateTo(AppUrls.Url("/files"), forceLoad: true);
+            });
+        });
+    }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _sessionTimerStarted || string.IsNullOrWhiteSpace(_currentUserId)) return;
+        _sessionTimerStarted = true;
+        await JS.InvokeVoidAsync("reportSession.start");
+    }
+    private void OnRoleChanged(string userId)
+    {
+        if (string.IsNullOrWhiteSpace(_currentUserId)
+            || !string.Equals(_currentUserId, userId, StringComparison.OrdinalIgnoreCase)
+            || Interlocked.Exchange(ref _roleRefreshRequested, 1) != 0) return;
+        _ = RefreshRoleAsync();
+    }
+    private async Task RefreshRoleAsync()
+    {
+        try
+        {
+            await InvokeAsync(() =>
+            {
+                var returnUrl = new Uri(Navigation.Uri).PathAndQuery;
+                Navigation.NavigateTo(AppUrls.Url("/auth/refresh-session?returnUrl=") + Uri.EscapeDataString(returnUrl), forceLoad: true);
+            });
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TaskCanceledException)
+        {
+            // The circuit was already disposed while the role-change notification was being delivered.
+        }
+    }
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs args)
+    {
+        _mobileMenuOpen = false;
+        _ = InvokeAsync(StateHasChanged);
+    }
+    public async ValueTask DisposeAsync()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+        RoleChanges.Changed -= OnRoleChanged;
+        _settingsSubscription?.Dispose();
+        if (!_sessionTimerStarted) return;
+        try { await JS.InvokeVoidAsync("reportSession.stop"); }
+        catch (JSDisconnectedException) { }
+    }
+}

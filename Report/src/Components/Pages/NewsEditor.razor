@@ -1,0 +1,120 @@
+@page "/admin/news"
+@attribute [Authorize(Policy = "NewsManagement")]
+@inject NewsManagementService News
+@inject IJSRuntime JS
+@inject Microsoft.Extensions.Options.IOptionsMonitor<ReportOptions> SiteOptions
+@implements IAsyncDisposable
+
+<PageTitle>網站公告｜@SiteOptions.CurrentValue.Branding.WebsiteName</PageTitle>
+<div class="page-heading"><div><h1>網站公告</h1><p class="page-description">編輯單一 News.md；儲存後立即顯示於首頁。</p></div></div>
+
+@if (_message is not null)
+{
+    <p class="notice @(_error ? "error-notice" : "success-notice")" role="status">@_message</p>
+}
+
+@if (_loaded)
+{
+    <section class="news-editor-card">
+        <label for="news-markdown">公告內容</label>
+        <textarea id="news-markdown" @ref="_textarea" rows="18" spellcheck="false" disabled="@_busy" aria-describedby="news-syntax">@_text</textarea>
+        <p id="news-syntax" class="field-help">支援 #、##、### 標題，- 與 1. 清單，**粗體**、[文字](http://或https://網址)，以及 :::info、:::success、:::warning、:::error 區塊。以單獨一行 ::: 結束區塊；不支援原始 HTML 或巢狀提示區塊。</p>
+        <div class="management-actions">
+            <button type="button" class="management-button" disabled="@_busy" @onclick="Preview">預覽</button>
+            <button type="button" class="management-button" disabled="@_busy" @onclick="Reload">重新讀取</button>
+            <button type="button" class="management-button accent" disabled="@_busy" @onclick="Save">儲存並發布</button>
+        </div>
+    </section>
+    @if (_showPreview)
+    {
+        <section class="news-editor-card" aria-labelledby="news-preview-title">
+            <h2 id="news-preview-title">預覽</h2>
+            @if (string.IsNullOrWhiteSpace(_text))
+            {
+                <p class="field-help">內容為空白；首頁將維持目前的「目前沒有公告」畫面。</p>
+            }
+            else
+            {
+                <div class="news-preview news-content">@((MarkupString)_previewHtml)</div>
+            }
+        </section>
+    }
+}
+
+@code {
+    private string _text = "", _revision = "", _previewHtml = "";
+    private string? _message;
+    private bool _loaded, _busy, _error, _showPreview;
+    private ElementReference _textarea;
+    private IJSObjectReference? _module;
+
+    protected override async Task OnInitializedAsync() => await Reload();
+
+    private async Task Reload()
+    {
+        if (_busy) return;
+        _busy = true; _message = null;
+        try
+        {
+            var snapshot = await News.ReadAsync();
+            _text = snapshot.Text;
+            _revision = snapshot.Revision;
+            _loaded = true;
+            _showPreview = false;
+            _error = false;
+        }
+        catch (UnauthorizedAccessException) { _error = true; _message = "目前帳號沒有網站公告編輯權限。"; }
+        catch { _error = true; _message = "無法讀取 News.md，請檢查檔案及網站權限。"; }
+        finally { _busy = false; }
+    }
+
+    private async Task Preview()
+    {
+        try
+        {
+            _text = await ReadEditorText();
+            _previewHtml = NewsMarkdownRenderer.Render(_text);
+            _showPreview = true;
+            _message = null;
+        }
+        catch { _error = true; _message = "無法讀取編輯內容，請重試。"; }
+    }
+
+    private async Task Save()
+    {
+        if (_busy) return;
+        _busy = true; _message = null;
+        try
+        {
+            _text = await ReadEditorText();
+            var snapshot = await News.SaveAsync(_text, _revision);
+            _revision = snapshot.Revision;
+            _previewHtml = NewsMarkdownRenderer.Render(_text);
+            _showPreview = true;
+            _error = false;
+            _message = "網站公告已儲存並發布。";
+        }
+        catch (InvalidDataException ex) { _error = true; _message = ex.Message; }
+        catch (UnauthorizedAccessException) { _error = true; _message = "目前帳號沒有網站公告編輯權限。"; }
+        catch { _error = true; _message = "儲存失敗，請檢查檔案權限及可用空間後重試。"; }
+        finally { _busy = false; }
+    }
+
+    private async Task<string> ReadEditorText()
+    {
+        _module ??= await JS.InvokeAsync<IJSObjectReference>("import", AppUrls.Url("/js/news-editor.js"));
+        await using var reference = await _module.InvokeAsync<IJSStreamReference>("readText", _textarea);
+        await using var stream = await reference.OpenReadStreamAsync(maxAllowedSize: long.MaxValue);
+        using var reader = new StreamReader(stream);
+        return (await reader.ReadToEndAsync())[1..]; // The first byte is a fixed sentinel for empty input.
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is not null)
+        {
+            try { await _module.DisposeAsync(); }
+            catch (JSDisconnectedException) { }
+        }
+    }
+}

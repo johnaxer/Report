@@ -15,7 +15,7 @@ Directory.CreateDirectory(root);
 var options = new Monitor(new ReportOptions { DocumentRoot = root });
 var browser = new DocumentBrowserService(options);
 var auth = new TestAuthentication();
-var uploads = new FileUploadService(browser, options, new EnvironmentStub(Path.Combine(workspace, "Report", "src", "Report.Web")));
+var uploads = new FileUploadService(browser, options, new EnvironmentStub(Path.Combine(workspace, "Report", "src")));
 var metadataRoot = Path.Combine(workspace, "output", "management-link-checks", Guid.NewGuid().ToString("N"));
 var metadataEnvironment = new EnvironmentStub(metadataRoot);
 var fileLinks = new FileLinkService(browser, options, new EphemeralDataProtectionProvider(), metadataEnvironment, NullLogger<FileLinkService>.Instance);

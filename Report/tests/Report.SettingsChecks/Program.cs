@@ -19,7 +19,7 @@ var alternateUploadTemp = Path.Combine(fixture, "upload-temp-alternate");
 Directory.CreateDirectory(root); Directory.CreateDirectory(other); Directory.CreateDirectory(customUploadTemp);
 Directory.CreateDirectory(alternateUploadTemp); Directory.CreateDirectory(Path.Combine(app, "App_Data"));
 File.WriteAllText(Path.Combine(app, "App_Data", "FileType.txt"), ".txt\n.pdf\n");
-File.Copy(Path.Combine(workspace, "Report", "src", "Report.Web", "App_Data", "Student.accdb"),
+File.Copy(Path.Combine(workspace, "Report", "src", "App_Data", "Student.accdb"),
     Path.Combine(app, "App_Data", "Student.accdb"));
 var env = new EnvironmentStub(app);
 var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {

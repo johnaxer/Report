@@ -7,6 +7,8 @@ output/
 **/App_Data/*.accdb
 **/App_Data/*.laccdb
 **/App_Data/UploadTemp/
+**/App_Data/FileLinkLocations.json*
+
 
 **/App_Data/SystemSettings.json
 **/App_Data/SystemSettings.json.*.tmp
@@ -16,3 +18,9 @@ output/
 **/*service-account*.json
 **/appsettings.Local.json
 **/Key/
+
+**/output/
+**/Publish/
+**/tmp/
+**/doc/*.pdf
+

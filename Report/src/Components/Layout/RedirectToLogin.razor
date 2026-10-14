@@ -1,0 +1,11 @@
+@inject NavigationManager Navigation
+
+<p class="loading-state">正在前往登入頁…</p>
+
+@code {
+    protected override void OnInitialized()
+    {
+        var returnUrl = new Uri(Navigation.Uri).PathAndQuery;
+        Navigation.NavigateTo(AppUrls.Url("/login") + $"?returnUrl={Uri.EscapeDataString(returnUrl)}", forceLoad: true);
+    }
+}

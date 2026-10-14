@@ -1,0 +1,136 @@
+@page "/admin/audit"
+@attribute [Authorize(Policy = "AuditRecords")]
+@inject AuditManagementService Audits
+@inject TimeDisplayService TimeDisplay
+@inject IJSRuntime JS
+@inject Microsoft.Extensions.Options.IOptionsMonitor<ReportOptions> SiteOptions
+@implements IAsyncDisposable
+
+<PageTitle>稽核紀錄｜@SiteOptions.CurrentValue.Branding.WebsiteName</PageTitle>
+<div class="page-heading"><div><h1>稽核紀錄</h1><p class="page-description">依系統設定時區查詢指定日期；非超級管理員僅顯示自己的紀錄。</p></div></div>
+<form class="admin-filters" @onsubmit="Search" @onsubmit:preventDefault>
+    <label><span>查詢日期</span><input type="date" @bind="_date" required disabled="@_busy" /></label>
+    <label><span>每頁筆數</span><select @bind="_pageSize" disabled="@_busy"><option value="20">20</option><option value="50">50</option><option value="100">100</option></select></label>
+    <button class="management-button" type="submit" disabled="@_busy">查詢</button>
+    <AuthorizeView Policy="AuditRecordsAdministration">
+        <Authorized><button class="management-button danger" type="button" disabled="@_busy" @onclick="PreviewCleanup">清除到期紀錄</button></Authorized>
+    </AuthorizeView>
+</form>
+@if (_error is not null) { <p class="notice error-notice" role="alert">@_error</p> }
+<div class="admin-list-summary"><span>共 @_page.Total 筆紀錄</span><span>依時間由新到舊</span></div>
+<div class="file-table browser-table audit-table">
+    <table><thead><tr><th>日期時間</th><th>使用者 ID</th><th>IP</th><th>eventType</th><th>operation</th><th>target</th><th>result</th><th>詳細</th></tr></thead><tbody>
+        @foreach (var item in _page.Items)
+        {
+            <tr @key="item.AuditEventId">
+                <td data-label="日期時間">@TimeDisplay.Format(item.TimestampUtc)</td>
+                <td data-label="使用者 ID">@(item.ActorUserId ?? "—")</td>
+                <td data-label="IP">@(item.ClientIp ?? "—")</td>
+                <td data-label="eventType">@item.EventType</td>
+                <td data-label="operation">@item.Operation</td>
+                <td data-label="target">@(item.Target ?? "—")</td>
+                <td data-label="result">@item.Result</td>
+                <td data-label="詳細"><button class="management-button" type="button" @onclick="() => OpenDetail(item)">詳細</button></td>
+            </tr>
+        }
+    </tbody></table>
+    @if (_page.Items.Count == 0) { <div class="empty-state compact-empty"><h2>這一天沒有稽核紀錄</h2></div> }
+</div>
+@if (_page.PageCount > 1)
+{
+    <nav class="admin-pagination" aria-label="稽核紀錄分頁"><button class="management-button" disabled="@(_busy || _page.Page <= 1)" @onclick="() => Load(_page.Page - 1)">上一頁</button><span>第 @_page.Page / @_page.PageCount 頁</span><button class="management-button" disabled="@(_busy || _page.Page >= _page.PageCount)" @onclick="() => Load(_page.Page + 1)">下一頁</button></nav>
+}
+
+<dialog @ref="_dialog" class="management-dialog audit-dialog" @oncancel="CloseDialog">
+    @if (_dialogMode == "detail")
+    {
+        <h2>稽核紀錄詳細</h2><pre class="audit-json">@_detailJson</pre>
+        <div class="management-actions dialog-actions"><button class="management-button accent" @onclick="CloseDialog">關閉</button></div>
+    }
+    else if (_dialogMode == "confirm")
+    {
+        <h2>清除到期紀錄</h2>
+        <p>將清除 @_preview.Count 個已完整保存超過 365 日的 UTC 日誌檔。</p>
+        @if (_preview.Count > 0) { <p>檔案日期：@_preview.Oldest?.ToString("yyyy-MM-dd") ～ @_preview.Newest?.ToString("yyyy-MM-dd")。此操作無法在網站內復原。</p> }
+        <div class="management-actions dialog-actions"><button class="management-button" disabled="@_busy" @onclick="CloseDialog">取消</button><button class="management-button danger" disabled="@(_busy || _preview.Count == 0)" @onclick="Cleanup">確定清除</button></div>
+    }
+    else if (_dialogMode == "result")
+    {
+        <h2>清理結果</h2><p>@_resultMessage</p>
+        <div class="management-actions dialog-actions"><button class="management-button accent" @onclick="CloseDialog">確定</button></div>
+    }
+</dialog>
+
+@code {
+    private DateOnly _date;
+    private int _pageSize = 20;
+    private AuditPage _page = new([], 0, 1, 20);
+    private AuditCleanupPreview _preview = new(0, null, null);
+    private string? _error, _detailJson, _resultMessage, _dialogMode;
+    private bool _busy, _openDialog;
+    private ElementReference _dialog;
+    private IJSObjectReference? _module;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _date = DateOnly.FromDateTime(TimeDisplay.ToDisplayTime(DateTime.UtcNow));
+        await Load(1);
+    }
+
+    private Task Search() => Load(1);
+    private async Task Load(int page)
+    {
+        _busy = true; _error = null;
+        try { _page = await Audits.QueryAsync(_date, page, _pageSize); }
+        catch (UnauthorizedAccessException) { _error = "目前帳號沒有稽核紀錄查詢權限。"; _page = new([], 0, 1, _pageSize); }
+        catch { _error = "無法讀取稽核紀錄，請確認日誌檔及網站權限。"; _page = new([], 0, 1, _pageSize); }
+        finally { _busy = false; }
+    }
+
+    private async Task OpenDetail(AuditEvent item)
+    {
+        try { _detailJson = await Audits.DetailAsync(item); _dialogMode = "detail"; _openDialog = true; }
+        catch { _error = "無法顯示稽核紀錄詳細。"; }
+    }
+
+    private async Task PreviewCleanup()
+    {
+        _busy = true; _error = null;
+        try { _preview = await Audits.PreviewCleanupAsync(); _dialogMode = "confirm"; _openDialog = true; }
+        catch { _error = "無法檢查到期日誌。"; }
+        finally { _busy = false; }
+    }
+
+    private async Task Cleanup()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var result = await Audits.CleanupAsync();
+            _resultMessage = $"成功清除 {result.Deleted} 個檔案；失敗 {result.Failed} 個。";
+            await Load(1);
+        }
+        catch { _resultMessage = "清理未完成，請確認網站權限與伺服器日誌。"; }
+        finally { _busy = false; }
+        if (_module is not null) await _module.InvokeVoidAsync("close", _dialog);
+        _dialogMode = "result"; _openDialog = true;
+    }
+
+    private async Task CloseDialog()
+    {
+        if (_module is not null) await _module.InvokeVoidAsync("close", _dialog);
+        _dialogMode = null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) _module = await JS.InvokeAsync<IJSObjectReference>("import", AppUrls.Url("/js/management.js"));
+        if (_openDialog && _module is not null) { _openDialog = false; await _module.InvokeVoidAsync("open", _dialog); }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is not null) { try { await _module.DisposeAsync(); } catch (JSDisconnectedException) { } }
+    }
+}

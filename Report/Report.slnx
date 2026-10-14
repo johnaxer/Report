@@ -1,5 +1,5 @@
 <Solution>
   <Folder Name="/src/">
-    <Project Path="src/Report.Web/Report.Web.csproj" />
+    <Project Path="src/Report.Web.csproj" />
   </Folder>
 </Solution>

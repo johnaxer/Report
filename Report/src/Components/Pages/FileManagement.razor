@@ -1,0 +1,422 @@
+@page "/manage/files"
+@attribute [Authorize(Policy = "FileManagement")]
+@inject DocumentBrowserService Browser
+@inject FileManagementService Management
+@inject TimeDisplayService TimeDisplay
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+@inject Microsoft.Extensions.Options.IOptionsMonitor<ReportOptions> SiteOptions
+@implements IAsyncDisposable
+
+<PageTitle>檔案管理｜@SiteOptions.CurrentValue.Branding.WebsiteName</PageTitle>
+<form id="management-file-link-token" class="visually-hidden"><AntiforgeryToken /></form>
+
+<section class="file-manager-toolbar" aria-label="檔案管理工具列">
+    <nav class="browser-location" aria-label="目前所在資料夾">
+        <span>目前位置：</span><a href="@FolderUrl("")">根</a>
+        @for (var i = 0; i < Segments.Length; i++)
+        {
+            var index = i;
+            <span aria-hidden="true">/</span>
+            <a href="@FolderUrl(string.Join('/', Segments.Take(index + 1)))" aria-current="@(index == Segments.Length - 1 ? "page" : null)">@Segments[index]</a>
+        }
+    </nav>
+    <div class="browser-action-row">
+        <button class="management-button" disabled="@_busy" @onclick="Refresh">重新整理</button>
+        <button class="management-button" disabled="@(_busy || _loadError)" @onclick="() => OpenEditor(null, Operation.Create)">＋ 建立資料夾</button>
+        @if (!_loadError) { <a class="management-button accent" href="@UploadUrl">↑ 上傳檔案</a> }
+    </div>
+</section>
+
+@if (_message is not null) { <div class="notice @(_error ? "error-notice" : "success-notice")" role="status">@_message</div> }
+
+@if (!_loadError)
+{
+    <div class="file-manager-workspace">
+        <aside class="folder-tree-panel" aria-labelledby="folder-tree-title">
+            <div class="folder-tree-heading"><h2 id="folder-tree-title">資料夾</h2></div>
+            <nav class="folder-tree" aria-label="資料夾樹狀結構">
+                <div class="folder-tree-row root @(string.IsNullOrEmpty(CurrentPath) ? "selected" : null)" style="--tree-depth: 0">
+                    <span class="folder-tree-toggle-spacer" aria-hidden="true"></span>
+                    <a class="folder-tree-link" href="@FolderUrl("")" aria-current="@(string.IsNullOrEmpty(CurrentPath) ? "page" : null)">
+                        <span class="folder-tree-folder root-folder @(string.IsNullOrEmpty(CurrentPath) ? "open" : null)" aria-hidden="true"></span><span class="folder-tree-name">根</span>
+                        @if (string.IsNullOrEmpty(CurrentPath)) { <span class="visually-hidden">（目前位置）</span> }
+                    </a>
+                </div>
+                <FolderTree Nodes="_tree" SelectedPath="@CurrentPath" ExpandedPaths="_expandedPaths"
+                            Toggle="ToggleTreeNode" FolderUrl="FolderUrl" />
+            </nav>
+        </aside>
+
+        <section class="file-list-panel" aria-labelledby="file-list-title">
+            <div class="file-list-heading">
+                <div><h2 id="file-list-title">@CurrentFolderName</h2><p>@_folderCount 個資料夾、@_fileCount 個檔案</p></div>
+            </div>
+            <div class="file-table browser-table management-table">
+                <table>
+                    <thead><tr>
+                        <th scope="col" aria-sort="@AriaSort(SortColumn.Name)"><button class="sort-button" @onclick="() => SetSort(SortColumn.Name)">名稱 <span aria-hidden="true">@SortIndicator(SortColumn.Name)</span></button></th>
+                        <th scope="col" aria-sort="@AriaSort(SortColumn.Size)"><button class="sort-button" @onclick="() => SetSort(SortColumn.Size)">大小 <span aria-hidden="true">@SortIndicator(SortColumn.Size)</span></button></th>
+                        <th scope="col" aria-sort="@AriaSort(SortColumn.Modified)"><button class="sort-button" @onclick="() => SetSort(SortColumn.Modified)">修改時間 <span aria-hidden="true">@SortIndicator(SortColumn.Modified)</span></button></th>
+                        <th scope="col">操作</th>
+                    </tr></thead>
+                    <tbody>
+                    @foreach (var item in SortedFolders)
+                    {
+                        <tr @key="item.Name" class="folder-list-row">
+                            <td><span class="file-name"><FileIcon Name="@item.Name" IsDirectory="true" /><span>@item.Name</span></span></td>
+                            <td>@item.DisplaySize</td><td>@TimeDisplay.Format(item.ModifiedAt)</td>
+                            <td><div class="row-actions">
+                                <button disabled="@_busy" @onclick="() => OpenEditor(item, Operation.Rename)" aria-label="@($"重新命名 {item.Name}")">重新命名</button>
+                                <button class="danger-text" disabled="@_busy" @onclick="() => OpenDelete(item)" aria-label="@($"刪除 {item.Name}")">刪除</button>
+                            </div></td>
+                        </tr>
+                    }
+                    @foreach (var item in SortedFiles)
+                    {
+                        <tr @key="item.Name">
+                            <td><span class="file-name"><FileIcon Name="@item.Name" IsDirectory="false" />
+                                <form method="post" action="@DirectDownloadAction" class="inline-download-form">
+                                    <AntiforgeryToken />
+                                    <input type="hidden" name="path" value="@ChildPath(item.Name)" />
+                                    <input type="hidden" name="rootVersion" value="@_rootVersion" />
+                                    <button type="submit" class="file-download-button">@item.Name</button>
+                                </form>
+                            </span></td>
+                            <td>@item.DisplaySize</td><td>@TimeDisplay.Format(item.ModifiedAt)</td>
+                            <td><div class="row-actions">
+                                <button disabled="@_busy" @onclick="() => OpenEditor(item, Operation.Rename)" aria-label="@($"重新命名 {item.Name}")">重新命名</button>
+                                <button disabled="@_busy" @onclick="() => CopyDownloadLink(ChildPath(item.Name))" aria-label="@($"複製 {item.Name} 的下載連結")">複製下載連結</button>
+                                <button disabled="@_busy" @onclick="() => OpenEditor(item, Operation.Copy)" aria-label="@($"複製 {item.Name}")">複製</button>
+                                <button disabled="@_busy" @onclick="() => OpenEditor(item, Operation.Move)" aria-label="@($"搬移 {item.Name}")">搬移</button>
+                                <button class="danger-text" disabled="@_busy" @onclick="() => OpenDelete(item)" aria-label="@($"刪除 {item.Name}")">刪除</button>
+                            </div></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+                @if (_items.Count == 0)
+                {
+                    <div class="empty-state compact-empty"><h2>此資料夾目前為空</h2><p>建立資料夾或使用上方按鈕上傳檔案。</p></div>
+                }
+            </div>
+        </section>
+    </div>
+}
+
+<dialog @ref="_dialog" class="management-dialog" aria-labelledby="management-dialog-title" @oncancel="CloseDialog">
+    @if (_operation is not null)
+    {
+        <form @onsubmit="Submit" @onsubmit:preventDefault>
+            <h2 id="management-dialog-title">@Title</h2>
+            @if (_selected is not null) { <p class="dialog-filename">@_selected.Name</p> }
+            @if (_operation == Operation.Delete)
+            {
+                @if (_inspection is { IsDirectory: true })
+                {
+                    @if (DeleteUnavailable)
+                    {
+                        <p>此資料夾內含 @_inspection.Files 個檔案及 @_inspection.Folders 個子資料夾。</p>
+                        <p class="danger-text">資料夾不是空的，無法刪除。請先移除其中的檔案及子資料夾。</p>
+                    }
+                    else
+                    {
+                        <p>此資料夾是空的。</p>
+                        <p>確定刪除此資料夾？</p>
+                    }
+                }
+                else { <p>確定刪除此檔案？</p> }
+                @if (!DeleteUnavailable) { <p class="danger-text">刪除後無法在網站復原。</p> }
+            }
+            else
+            {
+                <label for="item-name">@(_operation == Operation.Create ? "資料夾名稱" : "名稱")</label>
+                <input id="item-name" @bind="_name" required maxlength="255" disabled="@_busy" autofocus />
+                @if (_operation == Operation.Rename && _selected is { IsDirectory: false }) { <p class="field-help">修改副檔名可能影響檔案開啟，請確認檔案類型正確。</p> }
+                @if (_operation is Operation.Copy or Operation.Move)
+                {
+                    <div class="destination-picker">
+                        <h3>目的資料夾</h3><p class="dialog-filename">根@(_destination.Length > 0 ? " / " + _destination : "")</p>
+                        <div class="row-actions">
+                            <button type="button" disabled="@_busy" @onclick='() => BrowseDestination("")'>根</button>
+                            @if (_destination.Length > 0) { <button type="button" disabled="@_busy" @onclick="() => BrowseDestination(string.Join('/', _destination.Split('/').SkipLast(1)))">↑ 上層</button> }
+                        </div>
+                        <ul>
+                        @foreach (var folder in _destinationFolders)
+                        {
+                            <li><button type="button" disabled="@_busy" @onclick="() => BrowseDestination(Join(_destination, folder.Name))">📁 @folder.Name</button></li>
+                        }
+                        </ul>
+                        @if (_destinationFolders.Count == 0) { <p class="field-help">此處沒有子資料夾。</p> }
+                        <p class="field-help">將@(_operation == Operation.Copy ? "複製" : "搬移")至上述位置；同名項目不會被覆蓋。</p>
+                    </div>
+                }
+            }
+            @if (_dialogError is not null) { <p class="notice error-notice" role="alert">@_dialogError</p> }
+            <div class="management-actions dialog-actions">
+                @if (DeleteUnavailable)
+                {
+                    <button type="button" class="management-button accent" disabled="@_busy" @onclick="CloseDialog">確定</button>
+                }
+                else
+                {
+                    <button type="button" class="management-button" disabled="@_busy" @onclick="CloseDialog">取消</button>
+                    <button type="submit" class="management-button @(_operation == Operation.Delete ? "danger" : "accent")" disabled="@(_busy || !_destinationValid)">@(_busy ? "處理中…" : _operation == Operation.Delete ? "確定刪除" : "確認" + Title)</button>
+                }
+            </div>
+        </form>
+    }
+</dialog>
+
+@code {
+    [SupplyParameterFromQuery(Name = "path")] public string? FolderPath { get; set; }
+
+    private string _rootVersion = "initial";
+    private string[] Segments => string.IsNullOrEmpty(CurrentPath) ? [] : CurrentPath.Split('/');
+    private string CurrentPath => (FolderPath ?? "").Replace('\\', '/').Trim('/');
+    private string CurrentFolderName => Segments.LastOrDefault() ?? "根";
+    private IReadOnlyList<DocumentItem> _items = [], _destinationFolders = [];
+    private IReadOnlyList<FolderTreeNode> _tree = [];
+    private readonly HashSet<string> _expandedPaths = new(StringComparer.OrdinalIgnoreCase);
+    private bool _busy, _error, _loadError, _showDialog, _destinationValid = true;
+    private bool _deleteUnavailable;
+    private int _folderCount, _fileCount;
+    private string? _message, _dialogError;
+    private string _name = "", _destination = "";
+    private DocumentItem? _selected;
+    private Operation? _operation;
+    private DeleteInspection? _inspection;
+    private ElementReference _dialog;
+    private IJSObjectReference? _module, _linkModule;
+    private SortColumn _sortColumn = SortColumn.Name;
+    private bool _sortDescending;
+
+    private enum Operation { Create, Rename, Copy, Move, Delete }
+    private enum SortColumn { Name, Size, Modified }
+    private string Title => _operation switch { Operation.Create => "建立資料夾", Operation.Rename => "重新命名", Operation.Copy => "複製", Operation.Move => "搬移", _ => "刪除" };
+    private bool DeleteUnavailable => _operation == Operation.Delete
+        && (_deleteUnavailable || _inspection is { IsDirectory: true } inspection && inspection.Files + inspection.Folders > 0);
+    private IEnumerable<DocumentItem> SortedFolders => SortItems(_items.Where(item => item.IsDirectory));
+    private IEnumerable<DocumentItem> SortedFiles => SortItems(_items.Where(item => !item.IsDirectory));
+    private static string Join(string? folder, string name) => string.IsNullOrEmpty(folder) ? name : folder.Replace('\\', '/') + "/" + name;
+    private string ChildPath(string name) => Join(CurrentPath, name);
+    private string FolderUrl(string path) => string.IsNullOrEmpty(path) ? AppUrls.Url("/manage/files") : AppUrls.Url("/manage/files?path=") + Uri.EscapeDataString(path);
+    private string DirectDownloadAction => AppUrls.Url("/files/direct-download?returnUrl=") + Uri.EscapeDataString(new Uri(Navigation.Uri).PathAndQuery);
+    private string UploadUrl => AppUrls.Url("/manage/files/upload?path=") + Uri.EscapeDataString(CurrentPath);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _operation = null; _message = null;
+        ExpandAncestors(CurrentPath);
+        await Refresh();
+    }
+
+    private async Task Refresh()
+    {
+        _loadError = false; _busy = true;
+        try
+        {
+            _rootVersion = Browser.RootVersion; Management.UseRoot(_rootVersion);
+            _items = await Browser.ListDirectoryAllAsync(CurrentPath);
+            _tree = await Browser.ListFolderTreeAsync();
+            _folderCount = _items.Count(item => item.IsDirectory);
+            _fileCount = _items.Count - _folderCount;
+            PruneExpandedPaths();
+        }
+        catch (Exception ex) when (ex is DirectoryNotFoundException or FileNotFoundException)
+        {
+            var fallback = ParentPath(CurrentPath);
+            if (!string.Equals(fallback, CurrentPath, StringComparison.Ordinal))
+            {
+                Navigation.NavigateTo(FolderUrl(fallback));
+                return;
+            }
+            LoadFailed();
+        }
+        catch { LoadFailed(); }
+        finally { _busy = false; }
+    }
+
+    private void LoadFailed()
+    {
+        _items = []; _tree = []; _folderCount = 0; _fileCount = 0;
+        _loadError = true; _error = true; _message = "無法開啟此資料夾，請返回上層或根目錄。";
+    }
+
+    private void ToggleTreeNode(string path)
+    {
+        if (!_expandedPaths.Add(path)) _expandedPaths.Remove(path);
+    }
+
+    private void ExpandAncestors(string path)
+    {
+        var segments = string.IsNullOrEmpty(path) ? [] : path.Split('/');
+        for (var index = 1; index <= segments.Length; index++)
+            _expandedPaths.Add(string.Join('/', segments.Take(index)));
+    }
+
+    private void PruneExpandedPaths()
+    {
+        var paths = FlattenTree(_tree).Select(node => node.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _expandedPaths.RemoveWhere(path => !paths.Contains(path));
+    }
+
+    private static IEnumerable<FolderTreeNode> FlattenTree(IEnumerable<FolderTreeNode> nodes)
+    {
+        foreach (var node in nodes)
+        {
+            yield return node;
+            foreach (var child in FlattenTree(node.Children)) yield return child;
+        }
+    }
+
+    private void SetSort(SortColumn column)
+    {
+        if (_sortColumn == column) _sortDescending = !_sortDescending;
+        else { _sortColumn = column; _sortDescending = false; }
+    }
+
+    private string SortIndicator(SortColumn column) => _sortColumn == column ? (_sortDescending ? "▼" : "▲") : "";
+    private string? AriaSort(SortColumn column) => _sortColumn == column ? (_sortDescending ? "descending" : "ascending") : null;
+
+    private IEnumerable<DocumentItem> SortItems(IEnumerable<DocumentItem> items)
+    {
+        var comparer = StringComparer.CurrentCultureIgnoreCase;
+        return (_sortColumn, _sortDescending) switch
+        {
+            (SortColumn.Name, false) => items.OrderBy(item => item.Name, comparer),
+            (SortColumn.Name, true) => items.OrderByDescending(item => item.Name, comparer),
+            (SortColumn.Size, false) => items.OrderBy(item => item.Size ?? -1).ThenBy(item => item.Name, comparer),
+            (SortColumn.Size, true) => items.OrderByDescending(item => item.Size ?? -1).ThenByDescending(item => item.Name, comparer),
+            (SortColumn.Modified, false) => items.OrderBy(item => item.ModifiedAt).ThenBy(item => item.Name, comparer),
+            _ => items.OrderByDescending(item => item.ModifiedAt).ThenByDescending(item => item.Name, comparer)
+        };
+    }
+
+    private async Task CopyDownloadLink(string path)
+    {
+        if (_busy || _linkModule is null) return;
+        _busy = true; _message = null; _error = false;
+        try
+        {
+            await _linkModule.InvokeAsync<string>("createAndCopyShareLink", "management-file-link-token", path, _rootVersion);
+            _message = "下載連結已複製；連結自現在起有效180日。";
+        }
+        catch (JSException ex) { _error = true; _message = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task OpenEditor(DocumentItem? item, Operation operation)
+    {
+        _selected = item; _operation = operation; _dialogError = null; _destinationValid = true;
+        _name = item?.Name ?? "";
+        if (operation == Operation.Copy && item is not null)
+            _name = System.IO.Path.GetFileNameWithoutExtension(item.Name) + " - 複本" + System.IO.Path.GetExtension(item.Name);
+        if (operation is Operation.Copy or Operation.Move) await BrowseDestination(CurrentPath);
+        _showDialog = true;
+    }
+
+    private async Task BrowseDestination(string path)
+    {
+        try { _destinationFolders = (await Browser.ListDirectoryAsync(path)).Where(x => x.IsDirectory).ToArray(); _destination = path; _destinationValid = true; _dialogError = null; }
+        catch { _destinationValid = false; _dialogError = "無法開啟目的資料夾，請選擇其他位置。"; }
+    }
+
+    private async Task OpenDelete(DocumentItem item)
+    {
+        _busy = true;
+        _deleteUnavailable = false;
+        try { _inspection = await Management.InspectDeleteAsync(ChildPath(item.Name)); await OpenEditor(item, Operation.Delete); }
+        catch (Exception ex) { _error = true; _message = ErrorMessage(ex); }
+        finally { _busy = false; }
+    }
+
+    private async Task Submit()
+    {
+        if (_busy) return;
+        _busy = true; _dialogError = null;
+        try
+        {
+            var title = Title;
+            switch (_operation)
+            {
+                case Operation.Create:
+                    await Management.CreateFolderAsync(CurrentPath, _name);
+                    break;
+                case Operation.Rename:
+                    var oldPath = ChildPath(_selected!.Name);
+                    var newPath = ChildPath(_name);
+                    await Management.RenameAsync(oldPath, _name);
+                    if (_selected.IsDirectory) RemapExpandedPaths(oldPath, newPath);
+                    break;
+                case Operation.Copy:
+                case Operation.Move:
+                    await Management.TransferAsync(ChildPath(_selected!.Name), _destination, _name, _operation == Operation.Copy);
+                    break;
+                case Operation.Delete:
+                    var deletedPath = ChildPath(_selected!.Name);
+                    await Management.DeleteAsync(_inspection!);
+                    if (_selected.IsDirectory) RemoveExpandedPaths(deletedPath);
+                    break;
+                default: return;
+            }
+            await CloseDialog(); _error = false; _message = title + "完成。"; await Refresh();
+        }
+        catch (Exception ex)
+        {
+            if (ex is NonEmptyDirectoryException) _deleteUnavailable = true;
+            _dialogError = ErrorMessage(ex);
+            await Refresh();
+        }
+        finally { _busy = false; }
+    }
+
+    private void RemapExpandedPaths(string oldPath, string newPath)
+    {
+        var affected = _expandedPaths.Where(path => IsSameOrChild(path, oldPath)).ToArray();
+        foreach (var path in affected)
+        {
+            _expandedPaths.Remove(path);
+            _expandedPaths.Add(newPath + path[oldPath.Length..]);
+        }
+    }
+
+    private void RemoveExpandedPaths(string deletedPath)
+        => _expandedPaths.RemoveWhere(path => IsSameOrChild(path, deletedPath));
+
+    private static bool IsSameOrChild(string path, string parent)
+        => path.Equals(parent, StringComparison.OrdinalIgnoreCase)
+           || path.StartsWith(parent + "/", StringComparison.OrdinalIgnoreCase);
+
+    private static string ParentPath(string path)
+    {
+        var slash = path.LastIndexOf('/');
+        return slash < 0 ? "" : path[..slash];
+    }
+
+    private static string ErrorMessage(Exception ex) => ex switch
+    {
+        NonEmptyDirectoryException => ex.Message,
+        System.IO.InvalidDataException => ex.Message,
+        UnauthorizedAccessException => "網站服務帳號沒有此位置的寫入權限，或該項目受到保護。請確認文件根目錄的 Windows 權限。",
+        _ => "操作未完成，部分項目可能已變更。請關閉視窗並重新整理，確認檔案未被占用、位置與可用空間後再試。"
+    };
+
+    private async Task CloseDialog() { if (_module is not null) await _module.InvokeVoidAsync("close", _dialog); _operation = null; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", AppUrls.Url("/js/management.js"));
+            _linkModule = await JS.InvokeAsync<IJSObjectReference>("import", AppUrls.Url("/js/file-links.js"));
+        }
+        if (_showDialog && _module is not null) { _showDialog = false; await _module.InvokeVoidAsync("open", _dialog); }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is not null) { try { await _module.DisposeAsync(); } catch (JSDisconnectedException) { } }
+        if (_linkModule is not null) { try { await _linkModule.DisposeAsync(); } catch (JSDisconnectedException) { } }
+    }
+}
