@@ -1,0 +1,40 @@
+name: Sync README
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "docs/應用程式安裝指南.md"
+      - '.github/workflows/sync-readme.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-readme:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Copy Markdown to README
+        env:
+          SOURCE_FILE: "應用程式安裝指南.md"
+        run: cp -- "$SOURCE_FILE" README.md
+
+      - name: Commit and push README
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add README.md
+
+          if git diff --cached --quiet; then
+            echo "README.md is already up to date."
+          else
+            git commit -m "docs: sync README.md"
+            git push
+          fi
