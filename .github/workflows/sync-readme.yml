@@ -18,11 +18,11 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Copy Markdown to README
         env:
-          SOURCE_FILE: "應用程式安裝指南.md"
+          SOURCE_FILE: "docs/應用程式安裝指南.md"
         run: cp -- "$SOURCE_FILE" README.md
 
       - name: Commit and push README
