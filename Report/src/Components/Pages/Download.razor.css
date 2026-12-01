@@ -1,7 +1,7 @@
 .download-ready-card {
     align-items: center;
-    background: #fff;
-    border: 1px solid #dbe3ee;
+    background: var(--surface);
+    border: 1px solid var(--line);
     border-radius: 14px;
     display: flex;
     flex-direction: column;
@@ -11,10 +11,10 @@
     text-align: center;
 }
 
-.download-ready-card h2 { color: #172a45; font-size: 1.35rem; margin: 8px 0; overflow-wrap: anywhere; }
-.download-ready-card p { color: #5f6f82; line-height: 1.7; margin: 4px 0 22px; }
-.download-ready-label { color: #2563eb !important; font-size: .85rem; font-weight: 700; letter-spacing: .08em; margin-bottom: 0 !important; text-transform: uppercase; }
-.download-ready-icon { align-items: center; background: #e7f0ff; border-radius: 50%; color: #2563eb; display: flex; font-size: 1.8rem; font-weight: 700; height: 64px; justify-content: center; width: 64px; }
+.download-ready-card h2 { color: var(--ink); font-size: 1.35rem; margin: 8px 0; overflow-wrap: anywhere; }
+.download-ready-card p { color: var(--muted); line-height: 1.7; margin: 4px 0 22px; }
+.download-ready-label { color: var(--accent) !important; font-size: .85rem; font-weight: 700; letter-spacing: .08em; margin-bottom: 0 !important; text-transform: uppercase; }
+.download-ready-icon { align-items: center; background: var(--accent-soft); border-radius: 50%; color: var(--accent); display: flex; font-size: 1.8rem; font-weight: 700; height: 64px; justify-content: center; width: 64px; }
 .download-ready-icon.invalid { background: #fff0f0; color: #a82d2d; }
 .download-ready-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
 .download-ready-actions form { margin: 0; }

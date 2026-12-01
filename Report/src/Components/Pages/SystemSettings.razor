@@ -121,6 +121,12 @@
             <fieldset disabled="@_busy">
                 <label class="settings-checkbox" for="student-enabled"><input id="student-enabled" type="checkbox" @bind="_edit.StudentAuth.Enabled" />允許學生帳號登入</label>
                 <p class="field-help">啟用後，學生在登入頁第三欄輸入班級代碼；教師及管理員仍在同一欄輸入通關密語。學生驗證只在教師／管理員認證未通過後執行，不套用於 Google 登入。</p>
+                <label for="student-class-name-field">班級代碼欄位</label>
+                <select id="student-class-name-field" @bind="_edit.StudentAuth.ClassNameField" aria-describedby="student-class-name-field-help">
+                    <option value="DB_Classname">班級全稱</option>
+                    <option value="DB_Classname_S">班級簡稱</option>
+                </select>
+                <p id="student-class-name-field-help" class="field-help">學生登入僅比對所選班級欄位，登入頁範例會隨之切換。此設定不影響教師及管理員的通關密語。</p>
                 <label for="student-password-hint">學生預設密碼說明</label>
                 <input id="student-password-hint" @bind="_edit.StudentAuth.DefaultPasswordHint" maxlength="80" aria-describedby="student-password-hint-help" />
                 <p id="student-password-hint-help" class="field-help">最多 80 字元，請填寫預設密碼規則。登入頁會加上「學生預設密碼：」，只在啟用學生登入且說明非空白時顯示；停用時保留文字。修改說明不會重設密碼，請勿填入個別學生的資料或實際密碼。</p>

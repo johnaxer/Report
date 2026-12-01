@@ -22,5 +22,6 @@ output/
 **/output/
 **/Publish/
 **/tmp/
-**/doc/*.pdf
+**/docs/*.pdf
+**/.playwright-cli/
 

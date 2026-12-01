@@ -3,6 +3,8 @@
 @attribute [AllowAnonymous]
 @using Microsoft.Extensions.Options
 @inject IOptionsMonitor<ReportOptions> Options
+@inject AuthenticationStateProvider Authentication
+@inject NavigationManager Navigation
 
 <PageTitle>登入｜@Options.CurrentValue.Branding.WebsiteName</PageTitle>
 
@@ -36,9 +38,9 @@
             <span id="student-password-help" class="field-help">學生預設密碼：@Options.CurrentValue.StudentAuth.DefaultPasswordHint</span>
         }
 
-        <label for="passphrase">@(Options.CurrentValue.StudentAuth.Enabled ? "班級代碼(學生)／通關密語(教師)" : "通關密語")</label>
+        <label for="passphrase">@(Options.CurrentValue.StudentAuth.Enabled ? "班級(學生)／通關密語(教師)" : "通關密語")</label>
         <div class="password-field">
-            <input id="passphrase" name="Passphrase" type="@(_showPassphrase ? "text" : "password")" autocomplete="off" required maxlength="255" placeholder="@(Options.CurrentValue.StudentAuth.Enabled ? "班級格式範例：高一01班、高二07班、高三14班" : "請輸入通關密語")" />
+            <input id="passphrase" name="Passphrase" type="@(_showPassphrase ? "text" : "password")" autocomplete="off" required maxlength="255" placeholder="@(Options.CurrentValue.StudentAuth.Enabled ? Options.CurrentValue.StudentAuth.GetClassNamePlaceholder() : "請輸入通關密語")" />
             <button type="button" class="reveal-button" @onclick="() => _showPassphrase = !_showPassphrase" aria-label="@(_showPassphrase ? "隱藏班級代碼或通關密語" : "顯示班級代碼或通關密語")" aria-pressed="@_showPassphrase">
                 <VisibilityIcon Visible="_showPassphrase" />
             </button>
@@ -98,7 +100,18 @@
     private bool ShowStudentPasswordHint => Options.CurrentValue.StudentAuth.Enabled
         && !string.IsNullOrWhiteSpace(Options.CurrentValue.StudentAuth.DefaultPasswordHint);
 
-    protected override void OnParametersSet() => _showError = Error == "1";
+    protected override async Task OnParametersSetAsync()
+    {
+        var user = (await Authentication.GetAuthenticationStateAsync()).User;
+        if (user.Identity?.IsAuthenticated == true)
+        {
+            Navigation.NavigateTo(LoginRedirect.ForAuthenticatedLogin(ReturnUrl,
+                user.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value, AppUrls.PathBase),
+                forceLoad: true, replace: true);
+            return;
+        }
+        _showError = Error == "1";
+    }
 
     private void RegenerateCaptcha() => _captchaVersion++;
 }

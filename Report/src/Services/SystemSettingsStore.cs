@@ -79,7 +79,7 @@ public sealed class SystemSettingsStore : IOptionsMonitor<ReportOptions>
                 Revision = nextRevision, next.DocumentRoot, next.DocumentRootVersion, next.Branding,
                 next.LoginSecurity, next.DisplayTime, next.Pop3,
                 GoogleAuth = new { next.GoogleAuth.Enabled },
-                StudentAuth = new { next.StudentAuth.Enabled, next.StudentAuth.DefaultPasswordHint },
+                StudentAuth = new { next.StudentAuth.Enabled, next.StudentAuth.ClassNameField, next.StudentAuth.DefaultPasswordHint },
                 Upload = new { next.Upload.MaxFileSizeMb, next.Upload.TemporaryDirectory }
             }, JsonOptions);
             await AtomicWriteAsync(path, json);
@@ -128,6 +128,7 @@ public static class SettingsValidation
         ValidateUpload(value.Upload.MaxFileSizeMb);
         ValidatePop3(value.Pop3, allowEmpty: true);
         ValidateStudentPasswordHint(value.StudentAuth.DefaultPasswordHint);
+        _ = value.StudentAuth.GetClassNameColumn();
         if (value.GoogleAuth.Enabled) GoogleWorkspaceConfiguration.Validate(value.GoogleAuth, value.PublicBaseUrl);
     }
     public static void ValidateStudentPasswordHint(string? hint)

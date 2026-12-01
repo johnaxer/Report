@@ -6,6 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
     <UserSecretsId>7b996ba4-7efa-4f65-b04d-75960ad3523a</UserSecretsId>
+    <!-- Editable after deployment: bypass fingerprinted endpoints and precompression. -->
+    <StaticWebAssetEndpointExclusionPattern>$(StaticWebAssetEndpointExclusionPattern);index.htm;css/home.css;css/theme*.css</StaticWebAssetEndpointExclusionPattern>
+    <CompressionExcludePatterns>$(CompressionExcludePatterns);**/index.htm;**/home.css;**/theme*.css</CompressionExcludePatterns>
   </PropertyGroup>
 
   <ItemGroup>
@@ -14,5 +17,12 @@
     <PackageReference Include="System.Data.OleDb" Version="10.0.12" />
     <Content Update="App_Data/SystemSettings.json;App_Data/SystemSettings.json.*.tmp;App_Data/FileLinkLocations.json;App_Data/FileLinkLocations.json.bak;App_Data/FileLinkLocations.json.*.tmp" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
   </ItemGroup>
+
+  <Target Name="RemoveObsoleteEditableAssetCopies" AfterTargets="Publish">
+    <ItemGroup>
+      <ObsoleteEditableAsset Include="$(PublishDir)wwwroot/index.htm.br;$(PublishDir)wwwroot/index.htm.gz;$(PublishDir)wwwroot/css/home.css.br;$(PublishDir)wwwroot/css/home.css.gz;$(PublishDir)wwwroot/css/theme*.css.br;$(PublishDir)wwwroot/css/theme*.css.gz;$(PublishDir)wwwroot/app.css;$(PublishDir)wwwroot/app.css.br;$(PublishDir)wwwroot/app.css.gz" />
+    </ItemGroup>
+    <Delete Files="@(ObsoleteEditableAsset)" />
+  </Target>
 
 </Project>

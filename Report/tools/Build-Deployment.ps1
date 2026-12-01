@@ -35,6 +35,18 @@ if(-not $SkipPublish) {
 foreach($name in @('Report.Web.dll','appsettings.json')) {
     if(-not (Test-Path -LiteralPath (Join-Path $website $name) -PathType Leaf)) { throw 'Required publish output is missing.' }
 }
+foreach($relative in @('css\app.css','css\home.css','css\theme.css','css\theme-blue.css','css\theme-orange.css','css\theme-green.css')) {
+    if(-not (Test-Path -LiteralPath (Join-Path $website ('wwwroot\'+$relative)) -PathType Leaf)) {
+        throw 'Theme assets are missing. Rebuild without -SkipPublish.'
+    }
+}
+foreach($relative in @('index.htm','css\home.css','css\theme.css','css\theme-blue.css','css\theme-orange.css','css\theme-green.css')) {
+    foreach($suffix in @('.br','.gz')) {
+        if(Test-Path -LiteralPath (Join-Path $website ('wwwroot\'+$relative+$suffix))) {
+            throw 'Editable assets contain obsolete compressed copies. Rebuild without -SkipPublish.'
+        }
+    }
+}
 # Delete only explicitly named obsolete artifacts, never an unknown folder recursively.
 foreach($relative in @('Deployment.Core.ps1','IIS部署操作.md','IIS部署操作.pdf','templates\appsettings.json.template','templates\SystemSettings.json.template')) {
     $legacy=[IO.Path]::GetFullPath((Join-Path $delivery $relative))

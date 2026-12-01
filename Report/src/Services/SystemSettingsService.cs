@@ -88,11 +88,17 @@ public sealed class SystemSettingsService(SystemSettingsStore store, FileUploadS
                         break;
                     case "student":
                         SettingsValidation.ValidateStudentPasswordHint(input.StudentAuth.DefaultPasswordHint);
+                        var classNameField = input.StudentAuth.GetClassNameColumn();
                         if (string.IsNullOrEmpty(next.LoginSecurity.Passphrase))
                             throw new InvalidDataException("啟用或停用學生資料庫前，請先設定通關密語。");
                         if (input.StudentAuth.Enabled)
-                            StudentAccessDbPasswordSignInService.ValidateDatabase(environment, input.StudentAuth);
+                            StudentAccessDbPasswordSignInService.ValidateDatabase(environment, new StudentAuthOptions
+                            {
+                                DatabasePath = next.StudentAuth.DatabasePath,
+                                ClassNameField = classNameField
+                            });
                         next.StudentAuth.Enabled = input.StudentAuth.Enabled;
+                        next.StudentAuth.ClassNameField = classNameField;
                         next.StudentAuth.DefaultPasswordHint = input.StudentAuth.DefaultPasswordHint?.Trim() ?? string.Empty;
                         break;
                     default: throw new InvalidDataException("未知設定區塊。");
@@ -106,7 +112,7 @@ public sealed class SystemSettingsService(SystemSettingsStore store, FileUploadS
                 "time" => $"{before.DisplayTime.TimeZone}; {before.DisplayTime.Format}",
                 "pop3" => $"{before.Pop3.Server}:{before.Pop3.Port}; {before.Pop3.CommunicationMode}",
                 "google" => before.GoogleAuth.Enabled.ToString(),
-                "student" => $"{before.StudentAuth.Enabled}; {before.StudentAuth.DefaultPasswordHint}",
+                "student" => $"{before.StudentAuth.Enabled}; {before.StudentAuth.ClassNameField}; {before.StudentAuth.DefaultPasswordHint}",
                 _ => null
             };
             var afterValue = section switch
@@ -116,7 +122,7 @@ public sealed class SystemSettingsService(SystemSettingsStore store, FileUploadS
                 "time" => $"{after.DisplayTime.TimeZone}; {after.DisplayTime.Format}",
                 "pop3" => $"{after.Pop3.Server}:{after.Pop3.Port}; {after.Pop3.CommunicationMode}",
                 "google" => after.GoogleAuth.Enabled.ToString(),
-                "student" => $"{after.StudentAuth.Enabled}; {after.StudentAuth.DefaultPasswordHint}",
+                "student" => $"{after.StudentAuth.Enabled}; {after.StudentAuth.ClassNameField}; {after.StudentAuth.DefaultPasswordHint}",
                 _ => null
             };
             await audit.WriteAsync(new AuditEntry(actor, "Settings", "Save", section, "Success", "OK",

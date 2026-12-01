@@ -1,0 +1,4 @@
+.error-code { margin: 0 0 12px; color: var(--muted); font-size: 3rem; font-weight: 700; line-height: 1; }
+h1 { margin: 0 0 16px; font-size: 1.6rem; }
+p { line-height: 1.8; }
+.error-home { display: inline-flex; align-items: center; justify-content: center; width: 100%; margin-top: 16px; text-decoration: none; }

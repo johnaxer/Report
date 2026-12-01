@@ -82,6 +82,10 @@ try {
     $app=Read-DeploymentJson $f.App; $settings=Read-DeploymentJson $f.System
     Check ($app.Report.PublicBaseUrl -ceq 'https://example.edu.tw/Documents') 'arbitrary subpath preserved and trailing slash removed'
     Check ($settings.LoginSecurity.Passphrase -eq 'TEST-PASSPHRASE') 'new snapshot passphrase'
+    Check ($settings.StudentAuth.ClassNameField -eq 'DB_Classname') 'new snapshot defaults to full class name'
+    $shortNameSeed=Read-DeploymentJson $f.App
+    $shortNameSeed.Report.StudentAuth.ClassNameField='DB_Classname_S'
+    Check ((New-DeploymentSystemSettings $shortNameSeed.Report).StudentAuth.ClassNameField -eq 'DB_Classname_S') 'new snapshot inherits short class name selection'
     Check ($settings.Branding.WebsiteName -eq 'FixtureBrand' -and $settings.Pop3.Server -eq 'mail.fixture.example' -and $settings.Upload.MaxFileSizeMb -eq 23) 'new snapshot inherits deployment app settings'
     Check (($settings.GoogleAuth.PSObject.Properties.Name -join ',') -eq 'Enabled' -and $settings.StudentAuth.PSObject.Properties.Name -notcontains 'DatabasePath') 'snapshot excludes Google deployment fields and student database path'
     Check ($app.Report.LoginSecurity.Passphrase -eq '') 'snapshot password does not mutate appsettings'

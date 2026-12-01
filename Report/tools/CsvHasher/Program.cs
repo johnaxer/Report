@@ -1,4 +1,5 @@
 using System.Text;
+using System.Diagnostics;
 using Microsoft.AspNetCore.Identity;
 
 Console.OutputEncoding = new UTF8Encoding(false);
@@ -24,9 +25,12 @@ try
     if (File.Exists(output) || Directory.Exists(output))
         throw new InvalidDataException("Output already exists. Move or rename it before trying again.");
 
+    using var progress = new ConversionProgress();
+    progress.Phase("Reading CSV...");
     var bytes = File.ReadAllBytes(source);
     if (bytes.Length < 3 || bytes[0] != 0xEF || bytes[1] != 0xBB || bytes[2] != 0xBF)
         throw new InvalidDataException("CSV must use UTF-8 with BOM encoding.");
+    progress.Phase("Parsing and validating CSV...");
     var records = Csv.Read(new UTF8Encoding(false, true).GetString(bytes, 3, bytes.Length - 3));
     if (records.Count == 0) throw new InvalidDataException("CSV header is missing.");
     var headers = records[0];
@@ -45,6 +49,7 @@ try
     temporary = Path.Combine(Path.GetDirectoryName(source)!, $".csvhash-{Guid.NewGuid():N}.tmp");
     var skipped = new List<int>();
     var hasher = new PasswordHasher<string>();
+    progress.StartHashing(records.Count - 1);
     using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
     using (var writer = new StreamWriter(stream, new UTF8Encoding(true)))
     {
@@ -63,10 +68,13 @@ try
                     throw new InvalidDataException($"Hash verification failed at data row {row}.");
             }
             Csv.Write(writer, records[row].Append(hash));
+            progress.Report(row, skipped.Count);
         }
+        progress.Phase("Finalizing output...");
     }
     File.Move(temporary, output, overwrite: false);
     temporary = null;
+    progress.Complete(records.Count - 1, skipped.Count);
     Console.WriteLine($"Output: {output}");
     Console.WriteLine($"Hashed: {records.Count - 1 - skipped.Count}; skipped: {skipped.Count}");
     if (skipped.Count > 0) Console.WriteLine($"Skipped data rows (header excluded): {string.Join(", ", skipped)}");
@@ -94,6 +102,64 @@ static void PrintUsage()
     Console.WriteLine("Usage: CsvHasher.exe <csv-file> <column-name>");
     Console.WriteLine("Example: CsvHasher.exe accounts.csv Password");
     Console.WriteLine("Input: UTF-8 BOM, comma-separated CSV. Output: <name>.hashed.csv");
+}
+
+internal sealed class ConversionProgress : IDisposable
+{
+    private readonly Stopwatch total = Stopwatch.StartNew();
+    private readonly Stopwatch hashing = new();
+    private readonly bool interactive = !Console.IsErrorRedirected;
+    private TimeSpan lastUpdate;
+    private int count;
+    private int lineLength;
+
+    public void Phase(string message)
+    {
+        EndLine();
+        Console.Error.WriteLine(message);
+    }
+
+    public void StartHashing(int count)
+    {
+        this.count = count;
+        hashing.Start();
+        Phase($"Hashing {count} data rows (header excluded)...");
+        Report(0, 0, force: true);
+    }
+
+    public void Report(int processed, int skipped, bool force = false)
+    {
+        var elapsed = hashing.Elapsed;
+        if (!force && elapsed - lastUpdate < TimeSpan.FromMilliseconds(750)) return;
+        lastUpdate = elapsed;
+        // Reserve 100% for the successful close and rename of the output file.
+        var percent = count == 0 ? 0 : Math.Min(99.9, processed * 100.0 / count);
+        var rate = elapsed.TotalSeconds > 0 ? processed / elapsed.TotalSeconds : 0;
+        var remaining = rate > 0 ? FormatTime(TimeSpan.FromSeconds((count - processed) / rate)) : "estimating...";
+        var message = FormattableString.Invariant(
+            $"Progress: {percent:F1}% | {processed}/{count} | hashed: {processed - skipped} | skipped: {skipped} | elapsed: {FormatTime(total.Elapsed)} | {rate:F1} rows/s | ETA: {remaining}");
+        if (interactive)
+        {
+            Console.Error.Write("\r" + message.PadRight(lineLength));
+            lineLength = message.Length;
+        }
+        else Console.Error.WriteLine(message);
+    }
+
+    public void Complete(int processed, int skipped) =>
+        Phase($"Completed: 100% | {processed}/{count} | hashed: {processed - skipped} | skipped: {skipped} | total elapsed: {FormatTime(total.Elapsed)}");
+
+    private static string FormatTime(TimeSpan value) =>
+        $"{(long)value.TotalHours:00}:{value.Minutes:00}:{value.Seconds:00}";
+
+    private void EndLine()
+    {
+        if (lineLength == 0) return;
+        Console.Error.WriteLine();
+        lineLength = 0;
+    }
+
+    public void Dispose() => EndLine();
 }
 
 internal static class Csv

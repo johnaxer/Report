@@ -45,7 +45,7 @@ function New-DeploymentSystemSettings($Report) {
         DisplayTime = [pscustomobject]@{ TimeZone='Asia/Taipei'; Format='yyyy/MM/dd HH:mm' }
         Pop3 = [pscustomobject]@{ Server=''; Port=995; CommunicationMode='POP3S'; ConnectTimeoutSeconds=10; ReadTimeoutSeconds=10 }
         GoogleAuth = [pscustomobject]@{ Enabled=$false }
-        StudentAuth = [pscustomobject]@{ Enabled=$false; DefaultPasswordHint='' }
+        StudentAuth = [pscustomobject]@{ Enabled=$false; ClassNameField='DB_Classname'; DefaultPasswordHint='' }
         Upload = [pscustomobject]@{ MaxFileSizeMb=50; TemporaryDirectory='' }
     }
     foreach ($block in @('Branding','LoginSecurity','DisplayTime','Pop3')) {
@@ -62,7 +62,7 @@ function New-DeploymentSystemSettings($Report) {
         if ($null -eq $seed.$block -or $seed.$block -isnot [pscustomobject]) { throw "appsettings.json 區段格式無效：$block" }
         $fields = switch ($block) {
             'GoogleAuth' { @('Enabled') }
-            'StudentAuth' { @('Enabled','DefaultPasswordHint') }
+            'StudentAuth' { @('Enabled','ClassNameField','DefaultPasswordHint') }
             'Upload' { @('MaxFileSizeMb','TemporaryDirectory') }
         }
         foreach ($field in $fields) {

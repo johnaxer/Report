@@ -21,9 +21,11 @@ public sealed class StudentAccessDbPasswordSignInService(
 
         try
         {
-            using var connection = Open(environment, options.CurrentValue.StudentAuth);
+            var studentOptions = options.CurrentValue.StudentAuth;
+            var classNameColumn = studentOptions.GetClassNameColumn();
+            using var connection = Open(environment, studentOptions);
             using var command = new OleDbCommand(
-                "SELECT TOP 2 [DB_Id], [DB_Name], [DB_Password] FROM [Student] WHERE [DB_Id] = ? AND [DB_Classname] = ?",
+                $"SELECT TOP 2 [DB_Id], [DB_Name], [DB_Password] FROM [Student] WHERE [DB_Id] = ? AND [{classNameColumn}] = ?",
                 connection);
             command.Parameters.Add(new OleDbParameter { OleDbType = OleDbType.VarWChar, Value = request.UserId.Trim() });
             command.Parameters.Add(new OleDbParameter { OleDbType = OleDbType.VarWChar, Value = request.Passphrase.Trim() });
@@ -48,11 +50,14 @@ public sealed class StudentAccessDbPasswordSignInService(
 
     public static void ValidateDatabase(IWebHostEnvironment environment, StudentAuthOptions options)
     {
+        var classNameColumn = options.GetClassNameColumn();
         using var connection = Open(environment, options);
         using var command = new OleDbCommand(
-            "SELECT TOP 1 [DB_Classname], [DB_Id], [DB_Name], [DB_Password] FROM [Student]", connection);
+            $"SELECT TOP 1 [{classNameColumn}], [DB_Id], [DB_Name], [DB_Password] FROM [Student]", connection);
         using var reader = command.ExecuteReader(CommandBehavior.SchemaOnly);
         _ = reader?.GetSchemaTable() ?? throw new InvalidDataException("學生資料庫結構不完整。");
+        if (reader.GetFieldType(0) != typeof(string))
+            throw new InvalidDataException("學生班級代碼欄位必須為文字型別。");
     }
 
     private static OleDbConnection Open(IWebHostEnvironment environment, StudentAuthOptions options)

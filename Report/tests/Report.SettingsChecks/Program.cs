@@ -1,4 +1,7 @@
 using System.Security.Claims;
+using System.Data.OleDb;
+using Microsoft.AspNetCore.Identity;
+using Report.Web.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Hosting;
@@ -196,6 +199,71 @@ next = await service.ReadAsync(); next.Values.StudentAuth.Enabled = false;
 await service.SaveAsync("student", next.Values, next.Revision);
 Check(!store.CurrentValue.StudentAuth.Enabled && store.CurrentValue.LoginSecurity.Passphrase == "replacement-value",
     "disabling student database preserves the active passphrase");
+Check(store.CurrentValue.StudentAuth.ClassNameField == "DB_Classname", "legacy settings default to full class name");
+
+// Replace only the isolated fixture table, so these tests do not depend on real student data.
+void StudentSql(string sql, params string[] values)
+{
+    using var connection = new OleDbConnection($"Provider=Microsoft.ACE.OLEDB.12.0;Data Source={Path.Combine(app, "App_Data", "Student.accdb")}");
+    connection.Open();
+    using var command = new OleDbCommand(sql, connection);
+    foreach (var value in values) command.Parameters.Add(new OleDbParameter { OleDbType = OleDbType.VarWChar, Value = value });
+    command.ExecuteNonQuery();
+}
+StudentSql("DROP TABLE [Student]");
+StudentSql("CREATE TABLE [Student] ([DB_Id] TEXT(30), [DB_Name] TEXT(30), [DB_Password] TEXT(255), [DB_Classname] TEXT(30), [DB_Classname_S] TEXT(30))");
+var hasher = new PasswordHasher<string>();
+StudentSql("INSERT INTO [Student] VALUES (?, ?, ?, ?, ?)", "class_probe", "測試學生", hasher.HashPassword("class_probe", "student-password"), "高二07班", "207");
+var studentSignIn = new StudentAccessDbPasswordSignInService(env, store, new StudentPasswordHashVerifier(hasher), NullLogger<StudentAccessDbPasswordSignInService>.Instance);
+File.Copy(Path.Combine(workspace, "Report", "src", "App_Data", "Users.accdb"), Path.Combine(app, "App_Data", "Users.accdb"));
+var teacherVerifier = new TeacherVerifier();
+var passwordSignIn = new PasswordSignInService(new AdministratorStore(env, hasher), teacherVerifier, studentSignIn, store, NullLogger<PasswordSignInService>.Instance);
+foreach (var field in new[] { "DB_Classname", "DB_Classname_S" })
+{
+    next = await service.ReadAsync();
+    next.Values.StudentAuth.Enabled = true;
+    next.Values.StudentAuth.ClassNameField = field;
+    await service.SaveAsync("student", next.Values, next.Revision);
+    var savedStudent = new SystemSettingsStore(config, env).CurrentValue.StudentAuth;
+    Check(savedStudent.ClassNameField == field, "class name selection survives restart: " + field);
+    Check(savedStudent.GetClassNamePlaceholder() == (field == "DB_Classname" ? "班級範例：高一01班、高二07班、高三14班" : "班級範例：101、207、314"), "placeholder follows selected field: " + field);
+    var correctClass = field == "DB_Classname" ? "高二07班" : "207";
+    var otherClass = field == "DB_Classname" ? "207" : "高二07班";
+    var decision = await studentSignIn.AuthenticateAsync(new() { UserId = " class_probe ", Password = "student-password", Passphrase = " " + correctClass + " " });
+    Check(decision.Succeeded && decision.DisplayName == "測試學生", "selected class field authenticates with trimmed input: " + field);
+    Check(!(await studentSignIn.AuthenticateAsync(new() { UserId = "class_probe", Password = "student-password", Passphrase = otherClass })).Succeeded, "unselected class format is rejected: " + field);
+    Check(!(await studentSignIn.AuthenticateAsync(new() { UserId = "class_probe", Password = "wrong", Passphrase = correctClass })).Succeeded, "class selection still requires correct password: " + field);
+    var studentDecision = await passwordSignIn.AuthenticateAsync(new() { UserId = "class_probe", Password = "student-password", Passphrase = correctClass });
+    Check(studentDecision.Succeeded && studentDecision.Role == "User" && studentDecision.Source == "student", "student fallback retains user role: " + field);
+    Check(store.MatchesPassphrase("replacement-value") && !store.MatchesPassphrase(correctClass), "student selection preserves teacher passphrase: " + field);
+    var teacherDecision = await passwordSignIn.AuthenticateAsync(new() { UserId = "teacher_probe", Password = "teacher-password", Passphrase = "replacement-value" });
+    Check(teacherDecision.Succeeded && teacherDecision.Source == "pop3", "teacher authenticates using original passphrase: " + field);
+    Check(!(await passwordSignIn.AuthenticateAsync(new() { UserId = "teacher_probe", Password = "teacher-password", Passphrase = correctClass })).Succeeded, "class name cannot replace teacher passphrase: " + field);
+}
+next = await service.ReadAsync();
+next.Values.StudentAuth.ClassNameField = "DB_Classname]; DROP TABLE Student; --";
+await Reject(() => service.SaveAsync("student", next.Values, next.Revision), "arbitrary class column is rejected");
+Check(store.CurrentValue.StudentAuth.ClassNameField == "DB_Classname_S", "invalid selection preserves saved field");
+StudentSql("ALTER TABLE [Student] DROP COLUMN [DB_Classname_S]");
+next = await service.ReadAsync();
+var missingFieldRejected = false;
+try { await service.SaveAsync("student", next.Values, next.Revision); }
+catch (Exception ex) when (ex is OleDbException or InvalidDataException) { missingFieldRejected = true; }
+Check(missingFieldRejected && store.Read().Revision == next.Revision, "missing selected column rejects save without changing revision");
+next.Values.StudentAuth.ClassNameField = "DB_Classname";
+await service.SaveAsync("student", next.Values, next.Revision);
+Check(store.CurrentValue.StudentAuth.Enabled, "full names work without an unused short-name column");
+StudentSql("ALTER TABLE [Student] ADD COLUMN [DB_Classname_S] INTEGER");
+next = await service.ReadAsync(); next.Values.StudentAuth.ClassNameField = "DB_Classname_S";
+await Reject(() => service.SaveAsync("student", next.Values, next.Revision), "non-text selected column is rejected");
+next.Values.StudentAuth.Enabled = false;
+await service.SaveAsync("student", next.Values, next.Revision);
+Check(!store.CurrentValue.StudentAuth.Enabled && store.CurrentValue.StudentAuth.ClassNameField == "DB_Classname_S", "disabled student login can save selection without database validation");
+var settingsPath = Path.Combine(app, "App_Data", "SystemSettings.json");
+var legacySettings = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(settingsPath))!;
+legacySettings["StudentAuth"]!.AsObject().Remove("ClassNameField");
+File.WriteAllText(settingsPath, legacySettings.ToJsonString());
+Check(new SystemSettingsStore(config, env).CurrentValue.StudentAuth.ClassNameField == "DB_Classname", "old snapshot without selection loads full-name default");
 // Check the real connection test against local POP3 replies; no external credentials or servers.
 async Task ServePop3Async(System.Net.Sockets.TcpListener listener, string greeting, bool expectQuit)
 {
@@ -335,6 +403,11 @@ sealed class HoldingStream : MemoryStream {
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) {
         Started.TrySetResult(); await Release.Task.WaitAsync(cancellationToken); return 0;
     }
+}
+sealed class TeacherVerifier : ICurrentPasswordVerifier
+{
+    public Task<bool> VerifyAsync(string userId, string password, CancellationToken cancellationToken = default)
+        => Task.FromResult(userId == "teacher_probe" && password == "teacher-password");
 }
 sealed class TestAuthentication : AuthenticationStateProvider
 {

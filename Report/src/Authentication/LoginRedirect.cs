@@ -4,6 +4,18 @@ namespace Report.Web.Authentication;
 
 public static class LoginRedirect
 {
+    public static string ForAuthenticatedLogin(string? returnUrl, string? role, PathString pathBase = default)
+    {
+        var destination = AfterRoleRefresh(returnUrl, role, pathBase);
+        var relative = ApplicationPath.Relative(pathBase, destination.Split('?', '#')[0]);
+        var first = relative.Trim('/').Split('/')[0];
+        // Only feature pages can be return destinations; exclude login and authentication loops.
+        return new[] { "files", "manage", "admin", "download" }.Contains(first, StringComparer.OrdinalIgnoreCase)
+            ? destination
+            : ApplicationPath.Url(pathBase, role is AdministratorRoles.Administrator or AdministratorRoles.SuperAdministrator
+                ? "/manage/files" : "/files");
+    }
+
     public static string SafeReturnUrl(string? returnUrl, string fallback = "/", PathString pathBase = default) =>
         ApplicationPath.IsReturnUrl(returnUrl, pathBase) ? ApplicationPath.Url(pathBase, ApplicationPath.Relative(pathBase, returnUrl!)) :
             string.IsNullOrEmpty(fallback) ? "" : ApplicationPath.Url(pathBase, fallback);

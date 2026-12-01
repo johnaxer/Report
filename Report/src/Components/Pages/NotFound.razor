@@ -1,5 +1,21 @@
 @page "/not-found"
-@layout MainLayout
+@layout ErrorLayout
+@attribute [AllowAnonymous]
 
-<h3>Not Found</h3>
-<p>Sorry, the content you are looking for does not exist.</p>
+<PageTitle>找不到此頁面</PageTitle>
+<section class="login-card" aria-labelledby="not-found-title">
+    <p class="error-code">404</p>
+    <h1 id="not-found-title">找不到此頁面</h1>
+    <p>此網址可能已變更或不存在，請確認網址，或回到首頁繼續瀏覽。</p>
+    <a class="primary-button error-home" href="@AppUrls.Url("/")" data-enhance-nav="false">回到首頁</a>
+</section>
+
+@code {
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+
+    protected override void OnInitialized()
+    {
+        if (HttpContext is { Response.HasStarted: false })
+            HttpContext.Response.StatusCode = StatusCodes.Status404NotFound;
+    }
+}

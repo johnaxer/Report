@@ -58,8 +58,21 @@ public sealed class GoogleAuthOptions
 public sealed class StudentAuthOptions
 {
     public bool Enabled { get; set; }
+    public string ClassNameField { get; set; } = "DB_Classname";
     public string DefaultPasswordHint { get; set; } = string.Empty;
     public string DatabasePath { get; set; } = string.Empty;
+
+    // SQL identifiers must come from this fixed mapping, never from arbitrary settings text.
+    public string GetClassNameColumn() => ClassNameField switch
+    {
+        "DB_Classname" => "DB_Classname",
+        "DB_Classname_S" => "DB_Classname_S",
+        _ => throw new InvalidDataException("請選擇有效的班級代碼欄位。")
+    };
+
+    public string GetClassNamePlaceholder() => GetClassNameColumn() == "DB_Classname_S"
+        ? "班級範例：101、207、314"
+        : "班級範例：高一01班、高二07班、高三14班";
 }
 
 public sealed class UploadOptions

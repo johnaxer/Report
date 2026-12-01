@@ -13,7 +13,7 @@
 .audit-table.browser-table th:nth-child(8) { width: 9%; }
 .audit-table .management-button { min-height: 36px; padding: 6px 10px; }
 .audit-dialog { width: min(860px, calc(100vw - 32px)); }
-.audit-json { max-height: min(65vh, 650px); overflow: auto; padding: 16px; border-radius: 8px; background: #f3f6fb; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .88rem; }
+.audit-json { max-height: min(65vh, 650px); overflow: auto; padding: 16px; border-radius: 8px; background: var(--surface-soft); white-space: pre-wrap; overflow-wrap: anywhere; font-size: .88rem; }
 
 @media (max-width: 1100px) {
     .audit-table.browser-table table, .audit-table.browser-table tbody { display: block; width: 100%; }

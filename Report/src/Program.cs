@@ -357,7 +357,17 @@ var defaultFiles = new DefaultFilesOptions();
 defaultFiles.DefaultFileNames.Clear();
 defaultFiles.DefaultFileNames.Add("index.htm");
 app.UseDefaultFiles(defaultFiles);
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = context =>
+    {
+        var path = context.Context.Request.Path.Value ?? "";
+        if (path.Equals("/css/home.css", StringComparison.OrdinalIgnoreCase)
+            || (path.StartsWith("/css/theme", StringComparison.OrdinalIgnoreCase)
+                && path.EndsWith(".css", StringComparison.OrdinalIgnoreCase)))
+            context.Context.Response.Headers.CacheControl = "no-store";
+    }
+});
 app.UseRouting();
 
 app.Use(async (context, next) =>
@@ -372,6 +382,19 @@ app.Use(async (context, next) =>
     await next();
 });
 app.UseAuthentication();
+app.Use(async (context, next) =>
+{
+    if ((HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
+        && string.Equals(context.Request.Path.Value?.TrimEnd('/'), "/login", StringComparison.OrdinalIgnoreCase)
+        && context.User.Identity?.IsAuthenticated == true)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        context.Response.Redirect(LoginRedirect.ForAuthenticatedLogin(context.Request.Query["returnUrl"],
+            context.User.FindFirstValue(ClaimTypes.Role), context.Request.PathBase));
+        return;
+    }
+    await next();
+});
 app.UseAuthorization();
 app.UseRateLimiter();
 app.UseAntiforgery();

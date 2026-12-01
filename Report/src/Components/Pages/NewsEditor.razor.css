@@ -1,17 +1,17 @@
-.news-editor-card { background: #fff; border: 1px solid #dbe3ee; border-radius: 12px; padding: 24px; margin-bottom: 20px; min-width: 0; }
+.news-editor-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 24px; margin-bottom: 20px; min-width: 0; }
 .news-editor-card label { display: block; font-weight: 700; margin-bottom: 12px; }
-.news-editor-card textarea { display: block; width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid #b8c5d7; border-radius: 6px; font: .95rem/1.6 Consolas, monospace; color: #172a45; resize: vertical; }
-.news-editor-card textarea:focus-visible { outline: 3px solid #b8d5ff; outline-offset: 2px; }
+.news-editor-card textarea { display: block; width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid var(--border-strong); border-radius: 6px; font: .95rem/1.6 Consolas, monospace; color: var(--ink); resize: vertical; }
+.news-editor-card textarea:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .news-editor-card .field-help { line-height: 1.7; overflow-wrap: anywhere; }
 .news-editor-card .management-actions { flex-wrap: wrap; }
 .news-editor-card h2 { margin: 0 0 16px; font-size: 1.1rem; }
 .news-preview { line-height: 1.8; overflow-wrap: anywhere; }
-.news-preview ::deep h3, .news-preview ::deep h4, .news-preview ::deep h5 { color: #183763; margin: 1.2em 0 .45em; }
+.news-preview ::deep h3, .news-preview ::deep h4, .news-preview ::deep h5 { color: var(--accent-ink); margin: 1.2em 0 .45em; }
 .news-preview ::deep p { margin: .6em 0 1em; }
 .news-preview ::deep ul, .news-preview ::deep ol { padding-left: 1.8em; }
-.news-preview ::deep a { color: #1d4ed8; text-decoration: underline; }
+.news-preview ::deep a { color: var(--accent-hover); text-decoration: underline; }
 .news-preview ::deep .news-callout { margin: 16px 0; padding: 16px 20px; border: 1px solid; border-left-width: 6px; border-radius: 8px; box-shadow: 0 4px 14px rgba(31,48,76,.06); }
-.news-preview ::deep .news-callout-info { color: #17447e; background: #eaf2ff; border-color: #2563eb; }
+.news-preview ::deep .news-callout-info { color: var(--accent-ink); background: var(--accent-soft); border-color: var(--accent); }
 .news-preview ::deep .news-callout-success { color: #155c3a; background: #e8f7ee; border-color: #218354; }
 .news-preview ::deep .news-callout-warning { color: #72500a; background: #fff5d9; border-color: #b87b00; }
 .news-preview ::deep .news-callout-error { color: #862b2b; background: #fff0ef; border-color: #c93636; }

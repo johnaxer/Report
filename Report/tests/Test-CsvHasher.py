@@ -13,7 +13,7 @@ import unittest
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 PROJECT = TOOLS / "CsvHasher" / "CsvHasher.csproj"
-PUBLISH = TOOLS.parents[1] / "output" / "CsvHasher" / "win-x64"
+PUBLISH = TOOLS.parents[1] / "Publish" / "Tools" / "CsvHasher"
 EXECUTABLE = PUBLISH / "CsvHasher.exe"
 
 
@@ -24,7 +24,7 @@ def run(command):
 class CsvHasherChecks(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        result = run(["dotnet", "publish", str(PROJECT), "-c", "Release", "-o", str(PUBLISH), "--nologo", "-v", "quiet"])
+        result = run(["dotnet", "publish", str(PROJECT), "-c", "Release", "--nologo", "-v", "quiet"])
         if result.returncode:
             raise RuntimeError(result.stdout + result.stderr)
 
@@ -97,6 +97,46 @@ class CsvHasherChecks(unittest.TestCase):
         result = self.convert()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Hashed: 0; skipped: 0", result.stdout)
+        self.assertIn("Completed: 100% | 0/0", result.stderr)
+
+    def test_progress_is_reported_before_completion(self):
+        import queue
+        import threading
+
+        self.write("Secret\r\n" + "progress-test-password\r\n" * 100)
+        with subprocess.Popen([str(EXECUTABLE), str(self.source), "Secret"],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              encoding="utf-8", errors="replace") as process:
+            messages = queue.Queue()
+            lines = []
+
+            def read_messages():
+                for line in process.stderr:
+                    lines.append(line)
+                    if "rows/s" in line and "| 0/100 |" not in line:
+                        messages.put(line)
+
+            reader = threading.Thread(target=read_messages, daemon=True)
+            reader.start()
+            try:
+                progress = messages.get(timeout=30)
+                self.assertRegex(progress, r"Progress: \d+\.\d% \| [1-9]\d*/100")
+                self.assertFalse(self.output.exists())
+                process.wait(timeout=60)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+                reader.join(timeout=5)
+            stdout = process.stdout.read()
+        stderr = "".join(lines)
+        self.assertEqual(process.returncode, 0, stderr)
+        self.assertIn("Finalizing output...", stderr)
+        self.assertIn("Completed: 100% | 100/100", stderr)
+        self.assertIn("total elapsed:", stderr)
+        self.assertIn("ETA:", progress)
+        self.assertNotIn("progress-test-password", stderr + stdout)
+        self.assertTrue(self.output.exists())
 
     def test_existing_output_is_preserved(self):
         self.write("Secret\r\nabc\r\n")

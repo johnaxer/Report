@@ -84,6 +84,39 @@ dotnet user-secrets set "Report:GoogleAuth:DelegatedAdminEmail" "report-api@scho
 
 User Secrets 存於 `%APPDATA%\Microsoft\UserSecrets\<UserSecretsId>\secrets.json`，在 Git 工作區之外，但**內容未加密，只供開發使用**。`dotnet user-secrets list` 會顯示完整值，不要將輸出貼到 GitHub、聊天或日誌。正式 IIS 依安裝指南使用部署 JSON、指定集區環境變數及外部私鑰檔，不使用開發者 User Secrets。
 
+## 全站色調與樣式
+
+共用樣式已移至 `src/wwwroot/css/app.css`；元件專用的 `.razor.css` 留在元件旁。首頁、登入、功能頁與 404 均使用 `src/wwwroot/css/theme.css` 選擇色調，預設白藍色。不新增系統設定參數，也不修改登入或認證流程。
+
+管理員可直接編輯部署站台 `wwwroot/css/theme.css`，只保留一行有效的 `@import`：
+
+```css
+/* 白藍色 */
+@import url("./theme-blue.css");
+/* 淡橘色：改為 @import url("./theme-orange.css"); */
+/* 淡綠色：改為 @import url("./theme-green.css"); */
+```
+
+儲存後重新載入頁面即可，不需編譯或重啟；已開啟的頁面不會自動切換。新增色調時複製一份主題 CSS，維持相同變數名稱，再由 `theme.css` 載入。主題檔只管理色票；圖片、文字與排版分別由圖片、`index.htm` 與 `home.css` 管理。錯誤／警告／成功、檔案類型圖示與校徽保留辨識色。
+
+`index.htm`、`css/home.css`、`css/theme*.css` 不預壓縮，亦不使用指紋端點；首頁動態回應及可編輯 CSS 使用 `Cache-Control: no-store`。`app.css` 及其他編譯資源維持既有指紋及壓縮流程。主題入口須在版面與元件樣式之後載入，保留白藍預設色票供載入失敗時使用。
+
+更新正式站台前備份並保留自行選定的 `theme.css`、新增色票與客製首頁；新的部署包使用標準白藍預設值，請勿直接覆蓋客製選擇。升級時移除舊根目錄的 `app.css` 及其壓縮副本、舊 `index.htm`／`home.css`／主題 CSS 的 `.br`、`.gz`，避免舊副本被伺服器沿用。發佈流程會清理發佈目錄中對應的舊檔，不會自動清理正式站台。
+
+`Publish/SHCH` 與 `Publish/Career` 為獨立首頁套件，分別預設白藍與淡橘；將各自的 `index.htm`、`css/`、圖片複製至新版本網站的 `wwwroot/`，即可讓全站使用該套件選定的色調。這些套件不包含完整網站，正式部署 ZIP 不會自動套用它們。
+
+## 學生班級登入格式
+
+超級管理員可於「系統設定 → 學生帳號認證 → 班級代碼欄位」選擇「班級全稱」（`DB_Classname`）或「班級簡稱」（`DB_Classname_S`）。登入頁範例隨選項切換，只比對所選欄位；教師及管理員的通關密語驗證不變。選項保存於 `SystemSettings.json` 的 `StudentAuth.ClassNameField`，舊設定缺值時預設班級全稱。
+
+啟用學生登入或啟用中切換時，會檢查所選欄位存在且為文字型別。使用簡稱前須由資料來源維運流程提供該欄位及資料，並確認本機、部署範本與正式資料庫結構；網站不會修改資料庫結構。
+
+## 登入入口與找不到頁面
+
+有效登入工作階段再次進入 `/login` 時，一般使用者直接前往 `/files`，管理員及超級管理員前往 `/manage/files`。合法且符合角色限制的功能頁 `returnUrl` 優先使用；登入頁、認證端點及站外網址不可作為此次返回目的地。過期工作階段仍須重新登入，不變更既有帳密、教師通關密語或學生驗證規則。
+
+不存在的頁面（包含舊版 `/Account/Login` 與雙斜線形式）保留 HTTP 404，不轉至首頁。錯誤頁使用獨立版型，顯示「找不到此頁面」與「回到首頁」，無論是否登入都不顯示內頁選單。首頁連結與登入導向支援 IIS 子應用程式路徑。
+
 ## 自動化檢查
 
 在 **Report 資料夾**執行：

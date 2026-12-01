@@ -46,10 +46,55 @@ internal static class PathBaseChecks
             var home = await client.GetStringAsync(root);
             Check(home.Contains($"<base href=\"{root}\"") && !home.Contains("{{APPLICATION_BASE}}"), prefix + " home base");
             Check(home.Contains(Uri.EscapeDataString(prefix + "/files")), prefix + " home return URL");
+            Check(home.Contains("href=\"css/theme.css\"") && home.Contains("href=\"css/home.css\""), prefix + " home loads editable theme and layout CSS");
+            foreach (var asset in new[] { "home.css", "theme.css", "theme-blue.css", "theme-orange.css", "theme-green.css" })
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, prefix + "/css/" + asset);
+                request.Headers.TryAddWithoutValidation("Accept-Encoding", "br, gzip");
+                var response = await client.SendAsync(request);
+                Check(response.IsSuccessStatusCode && response.Content.Headers.ContentType?.MediaType == "text/css"
+                    && response.Headers.CacheControl?.NoStore == true && !response.Content.Headers.ContentEncoding.Any(), prefix + " editable stylesheet is uncompressed and not cached: " + asset);
+            }
+            var themePath = Path.Combine(factory.WebRoot, "css", "theme.css");
+            var originalTheme = File.ReadAllText(themePath);
+            foreach (var color in new[] { "orange", "green", "blue" })
+            {
+                File.WriteAllText(themePath, $"@import url(\"./theme-{color}.css\");");
+                Check((await client.GetStringAsync(prefix + "/css/theme.css")).Contains($"theme-{color}.css"), prefix + " theme changes after startup without rebuild: " + color);
+            }
+            File.WriteAllText(themePath, originalTheme);
+            File.WriteAllText(Path.Combine(factory.WebRoot, "css", "theme-extra.css"), ":root { --accent: purple; }");
+            var newTheme = await client.GetAsync(prefix + "/css/theme-extra.css");
+            Check(newTheme.IsSuccessStatusCode && newTheme.Headers.CacheControl?.NoStore == true, prefix + " new theme can be added after startup");
             var loginResponse = await client.GetAsync(prefix + "/login");
             var login = await loginResponse.Content.ReadAsStringAsync();
+            foreach (var missing in new[] { "/missing-page", "/Account/Login?ReturnUrl=%2freport", "//Account/Login?ReturnUrl=%2freport", "/not-found" })
+            {
+                var response = await client.GetAsync("https://localhost" + prefix + missing);
+                var body = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
+                Check(response.StatusCode == HttpStatusCode.NotFound && response.Headers.Location is null,
+                    prefix + " unknown and legacy routes remain 404: " + missing);
+                Check(body.Contains("找不到此頁面") && body.Contains("error-shell") && !body.Contains("primary-navigation")
+                    && body.Contains("href=\"" + root + "\""), prefix + " standalone 404 with scoped home link: " + missing);
+            }
             Check(loginResponse.IsSuccessStatusCode && login.Contains($"<base href=\"{root}\"")
                 && login.Contains($"action=\"{prefix}/auth/login\""), prefix + " login form and base");
+            Check(login.Contains($"href=\"{prefix}/css/theme.css\"") && Regex.IsMatch(login, "css/app(?:\\.[a-z0-9]+)?\\.css"), prefix + " inner pages load shared theme and relocated app CSS");
+            var settings = factory.Services.GetRequiredService<SystemSettingsStore>();
+            foreach (var field in new[] { "DB_Classname", "DB_Classname_S" })
+            {
+                await settings.SaveAsync(settings.Read().Revision, values =>
+                {
+                    values.StudentAuth.Enabled = true;
+                    values.StudentAuth.ClassNameField = field;
+                });
+                var classLogin = WebUtility.HtmlDecode(await client.GetStringAsync(prefix + "/login"));
+                var expected = field == "DB_Classname" ? "班級範例：高一01班、高二07班、高三14班" : "班級範例：101、207、314";
+                Check(classLogin.Contains("placeholder=\"" + expected + "\"") && classLogin.Contains("班級(學生)／通關密語(教師)"), prefix + " selected class placeholder and label: " + field);
+            }
+            await settings.SaveAsync(settings.Read().Revision, values => values.StudentAuth.Enabled = false);
+            var teacherLogin = WebUtility.HtmlDecode(await client.GetStringAsync(prefix + "/login"));
+            Check(teacherLogin.Contains("placeholder=\"請輸入通關密語\"") && !teacherLogin.Contains("班級範例："), prefix + " disabled students retain teacher placeholder");
             var cookie = loginResponse.Headers.GetValues("Set-Cookie").First(x => x.StartsWith("Report.Antiforgery."));
             var name = cookie.Split('=')[0];
             if (prefix != "/Report") Check(cookieNames.Add(name), prefix + " unique antiforgery name");
@@ -95,6 +140,31 @@ internal static class PathBaseChecks
                 && session.Contains("path=" + root, StringComparison.OrdinalIgnoreCase), prefix + " session-cookie scope");
             Check(session.Contains("httponly", StringComparison.OrdinalIgnoreCase)
                 && !session.Contains("expires=", StringComparison.OrdinalIgnoreCase), prefix + " session cookie remains HttpOnly and nonpersistent");
+            foreach (var role in new[] { "User", "管理員", "超級管理員" })
+            {
+                await client.GetAsync(prefix + "/_test/signin?role=" + Uri.EscapeDataString(role));
+                var expected = prefix + (role == "User" ? "/files" : "/manage/files");
+                var existingLogin = await client.GetAsync(prefix + "/login");
+                Check(existingLogin.StatusCode == HttpStatusCode.Redirect && existingLogin.Headers.Location?.OriginalString == expected,
+                    prefix + " authenticated login goes to role feature page: " + role);
+                var returnLogin = await client.GetAsync(prefix + "/login?returnUrl=" + Uri.EscapeDataString(prefix + "/download?t=test"));
+                Check(returnLogin.Headers.Location?.OriginalString == prefix + "/download?t=test", prefix + " authenticated login preserves safe return: " + role);
+                foreach (var target in new[] { "/login", "/auth/logout", "/not-found", "/", "https://outside.invalid" })
+                {
+                    var url = target.StartsWith("https:") ? target : prefix + target;
+                    var loop = await client.GetAsync(prefix + "/login?returnUrl=" + Uri.EscapeDataString(url));
+                    Check(loop.Headers.Location?.OriginalString == expected, prefix + " authenticated login rejects loop or invalid return: " + role + target);
+                }
+                var missing = await client.GetAsync(prefix + "/missing-page");
+                Check(missing.StatusCode == HttpStatusCode.NotFound && !(await missing.Content.ReadAsStringAsync()).Contains("primary-navigation"),
+                    prefix + " authenticated 404 has no inner menu: " + role);
+            }
+            await client.GetAsync(prefix + "/_test/signin?expired=1");
+            var expiredLogin = await client.GetAsync(prefix + "/login");
+            Check(expiredLogin.IsSuccessStatusCode && (await expiredLogin.Content.ReadAsStringAsync()).Contains("id=\"password\""), prefix + " expired session sees login form");
+            await client.GetAsync(prefix + "/_test/signin");
+            var deniedReturn = await client.GetAsync(prefix + "/login?returnUrl=" + Uri.EscapeDataString(prefix + "/admin/settings"));
+            Check(deniedReturn.Headers.Location?.OriginalString == prefix + "/files", prefix + " user login return cannot select administrator page");
             var filesResponse = await client.GetAsync(prefix + "/files");
             var files = await filesResponse.Content.ReadAsStringAsync();
             Check(filesResponse.IsSuccessStatusCode && files.Contains(prefix + "/files/direct-download?returnUrl="),
@@ -145,6 +215,15 @@ internal static class PathBaseChecks
             using var client=factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress=new Uri("https://localhost"),AllowAutoRedirect=false });
             var login=await client.GetAsync(prefix+"/login");
             Check(login.IsSuccessStatusCode && !(await login.Content.ReadAsStringAsync()).Contains("class=\"google-button\""),prefix+" production login without Google credentials");
+            foreach (var asset in new[] { "theme.css", "home.css" })
+            {
+                var response = await client.GetAsync(prefix + "/css/" + asset);
+                Check(response.IsSuccessStatusCode && response.Headers.CacheControl?.NoStore == true,
+                    prefix + " production editable CSS bypasses immutable asset caching: " + asset);
+            }
+            File.WriteAllText(Path.Combine(factory.WebRoot, "css", "theme.css"), "@import url(\"./theme-green.css\");");
+            Check((await client.GetStringAsync(prefix + "/css/theme.css")).Contains("theme-green.css"),
+                prefix + " production theme can change after startup");
             Check((await client.GetAsync(prefix+"/auth/google")).StatusCode==HttpStatusCode.NotFound,prefix+" disabled Google entry");
             Check((await client.GetAsync(prefix+"/signin-google?error=access_denied")).StatusCode==HttpStatusCode.NotFound,prefix+" disabled Google callback");
         }
@@ -154,6 +233,7 @@ internal static class PathBaseChecks
 
 internal sealed class PathFactory : WebApplicationFactory<global::Program>
 {
+    public string WebRoot => Path.Combine(root, "wwwroot");
     private readonly string prefix;
     private readonly string root;
     private readonly bool googleEnabled;
@@ -237,11 +317,16 @@ internal sealed class PrefixFilter(string prefix) : IStartupFilter
         {
             if(context.Request.Path == "/_test/signin")
             {
+                var role = context.Request.Query["role"].ToString();
+                if (role is not ("管理員" or "超級管理員")) role = "User";
+                var properties = SessionLifetime.CreateProperties(DateTimeOffset.UtcNow);
+                if (context.Request.Query["expired"] == "1")
+                    properties.Items[SessionLifetime.AbsoluteExpiresItem] = DateTimeOffset.UtcNow.AddMinutes(-1).ToUnixTimeSeconds().ToString();
                 // Test-only identity without a directory account, so no real ACE lookup is performed.
                 await context.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,
-                    new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.Name,"path-test"), new Claim(ClaimTypes.Role,"User") },
+                    new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.Name,"path-test"), new Claim(ClaimTypes.Role,role) },
                         CookieAuthenticationDefaults.AuthenticationScheme)),
-                    SessionLifetime.CreateProperties(DateTimeOffset.UtcNow));
+                    properties);
                 context.Response.StatusCode=204;
                 return;
             }
